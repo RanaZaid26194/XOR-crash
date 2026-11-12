@@ -77,13 +77,13 @@ Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 
 ## Who Worked on What
 
-| Feature / Task | Partner | Status |
-| --- | --- | --- |
-| Road and lane lines | TODO: Partner A | Pending |
-| Traffic cars | TODO: Partner A | Pending |
-| Bonnet and dashboard | TODO: Partner A | Pending |
-| Time bar | TODO: Partner B | Pending |
-| Distance and score | TODO: Partner B | Pending |
-| Speed box | TODO: Partner B | Pending |
-| Fuel bar | TODO: Partner B | Pending |
-| Steering wheel | TODO: Partner B | Pending |
+| Feature / Task | Assigned Partner | Scope / Module | Status |
+| --- | --- | --- | --- |
+| Road and lane lines | Zaid | World perspective, highway boundary, lane dashes | In Progress |
+| Traffic cars | Zaid | Oncoming vehicle boxes, perspective scaling, color accents | In Progress |
+| Bonnet and cockpit view | Zaid | Orange bonnet geometry, dashboard contour, cockpit frame | In Progress |
+| Steering wheel | Zaid | Steering wheel rim, center hub, three-point spokes | In Progress |
+| Time bar | Ahsan | Top-left HUD status bar, frame outline, progress fill | In Progress |
+| Distance and score | Ahsan | Top HUD readout text, distance/score counter layout | In Progress |
+| Speed box | Ahsan | Bottom-center speedometer box, digital font "078 km/h" | In Progress |
+| Fuel bar | Ahsan | Bottom-center fuel level gauge, E/F labels, level fill | In Progress |
