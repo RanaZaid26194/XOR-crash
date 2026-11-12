@@ -1,0 +1,27 @@
+# build output
+build/*
+!build/.gitkeep
+*.com
+*.bin
+*.lst
+*.obj
+
+# tools binaries
+tools/*
+!tools/.gitkeep
+*.exe
+
+# dosbox captures
+capture/
+*.avi
+*.wav
+
+# ide and editor configs
+.vscode/
+.idea/
+
+# os junk
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
