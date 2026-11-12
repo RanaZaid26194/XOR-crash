@@ -1,32 +1,5 @@
-cpu 8086
-org 100h
-
-start:
-    ; switch video to 320x200 vga mode 13h
-    mov ax, 0013h
-    int 10h
-
-    ; call our phase 1 screen elements
-    call draw_time_bar
-    call draw_dist_score
-    call draw_road_lanes
-    call draw_traffic
-    call draw_bonnet
-    call draw_speed_box
-    call draw_fuel_bar
-    call draw_steering_wheel
-
-    ; wait until a key is pressed
-    mov ah, 00h
-    int 16h
-
-    ; switch back to 80x25 standard text mode
-    mov ax, 0003h
-    int 10h
-
-    ; exit program cleanly back to dos
-    mov ax, 4c00h
-    int 21h
+[org 0x0100]
+    jmp start
 
 ; ==========================================
 ; phase 1 screen element placeholders
@@ -63,3 +36,34 @@ draw_fuel_bar:
 ; 8. steering wheel on the right
 draw_steering_wheel:
     ret
+
+; ==========================================
+; main program entry
+; ==========================================
+
+start:
+    ; switch video to 320x200 vga mode 13h
+    mov ax, 0x0013
+    int 0x10
+
+    ; call our phase 1 screen elements
+    call draw_time_bar
+    call draw_dist_score
+    call draw_road_lanes
+    call draw_traffic
+    call draw_bonnet
+    call draw_speed_box
+    call draw_fuel_bar
+    call draw_steering_wheel
+
+    ; wait until a key is pressed
+    mov ah, 0x00
+    int 0x16
+
+    ; switch back to 80x25 standard text mode
+    mov ax, 0x0003
+    int 0x10
+
+    ; exit program cleanly back to dos
+    mov ax, 0x4c00
+    int 0x21
