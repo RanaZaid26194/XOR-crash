@@ -1,9 +1,9 @@
 [org 0x0100]
     jmp start
 
-; ==========================================
+; ---
 ; phase 1 screen element placeholders
-; ==========================================
+; ---
 
 ; 1. time bar at the top left
 draw_time_bar:
@@ -37,9 +37,9 @@ draw_fuel_bar:
 draw_steering_wheel:
     ret
 
-; ==========================================
+; ---
 ; main program entry
-; ==========================================
+; ---
 
 start:
     ; switch video to 320x200 vga mode 13h
