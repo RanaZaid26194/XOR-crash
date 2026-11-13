@@ -4,22 +4,21 @@ XOR Crash is a first-person driving game inspired by Dr. Driving Lite, developed
 
 ## Tools Setup
 
-The required binaries (
-asm.exe, dosbox.exe, and fd.exe) go inside the 	ools/ folder. These files are kept locally and are ignored by git so they are not committed to the repository.
+The required binaries (`nasm.exe`, `dosbox.exe`, and `afd.exe`) go inside the `tools/` folder. These files are kept locally and are ignored by git so they are not committed to the repository.
 
 ## How to Build
 
 To assemble the source code into a flat .COM binary:
 
-`cmd
+```cmd
 build.bat
-`
+```
 
-This runs NASM to build src\main.asm into uild\xorcrash.com:
+This runs NASM to build `src\main.asm` into `build\xorcrash.com`:
 
-`cmd
+```cmd
 tools\nasm.exe -f bin src\main.asm -o build\xorcrash.com
-`
+```
 
 If assembly encounters any error, the script prints an error message and stops.
 
@@ -27,17 +26,17 @@ If assembly encounters any error, the script prints an error message and stops.
 
 To build and run directly in DOSBox:
 
-`cmd
+```cmd
 build.bat run
-`
+```
 
 Alternatively, you can open DOSBox manually and mount the project directory:
 
-`	ext
+```text
 mount c .
 c:
 build\xorcrash.com
-`
+```
 
 ## How to Debug (AFD)
 
@@ -49,9 +48,9 @@ To debug the binary:
 2. Mount the repository folder and switch to drive C:.
 3. Launch AFD with our binary:
 
-`	ext
+```text
 tools\afd.exe build\xorcrash.com
-`
+```
 
 Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 
@@ -64,8 +63,7 @@ Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 | Left Arrow | Steer one lane left (does nothing at the left edge lane) |
 | Right Arrow | Steer one lane right (does nothing at the right edge lane) |
 | Down Arrow | Reverse (only active at speed 0, never used for braking) |
-| 1 | Select Highway level in start menu |
-| 2 | Select Parking level in start menu |
+| Select Highway level in start menu |
 
 ## Phases and Deadlines
 
@@ -77,13 +75,17 @@ Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 
 ## Who Worked on What
 
+The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, time bar) and the program setup. Ahsan owns the instruments and text on top (wheel, speed box, fuel bar, distance and score) and the shared drawing helpers.
+
 | Feature / Task | Assigned Partner | Scope / Module | Status |
 | --- | --- | --- | --- |
-| Road and lane lines | Zaid | World perspective, highway boundary, lane dashes | In Progress |
-| Traffic cars | Zaid | Oncoming vehicle boxes, perspective scaling, color accents | In Progress |
-| Bonnet and cockpit view | Zaid | Orange bonnet geometry, dashboard contour, cockpit frame | In Progress |
-| Steering wheel | Zaid | Steering wheel rim, center hub, three-point spokes | In Progress |
-| Time bar | Ahsan | Top-left HUD status bar, frame outline, progress fill | In Progress |
-| Distance and score | Ahsan | Top HUD readout text, distance/score counter layout | In Progress |
-| Speed box | Ahsan | Bottom-center speedometer box, digital font "078 km/h" | In Progress |
-| Fuel bar | Ahsan | Bottom-center fuel level gauge, E/F labels, level fill | In Progress |
+| Road and lane lines | Zaid | World perspective, sky and grass, highway boundary, lane dashes (`scene.asm`) | In Progress |
+| Traffic cars | Zaid | Fixed vehicle boxes on the lanes, perspective sizes, color accents (`scene.asm`) | In Progress |
+| Bonnet and cockpit view | Zaid | Orange bonnet geometry, dashboard contour, cockpit frame (`scene.asm`) | In Progress |
+| Time bar | Zaid | Vertical bar on the left edge, frame outline, progress fill (`scene.asm`) | In Progress |
+| Setup and draw order | Zaid | Mode 13h init, palette, calling the draw routines in order (`main.asm`) | In Progress |
+| Steering wheel | Ahsan | Steering wheel rim, center hub, three-point spokes (`hud.asm`) | In Progress |
+| Distance and score | Ahsan | Top HUD readout text, distance/score layout, "Time" label (`hud.asm`) | In Progress |
+| Speed box | Ahsan | Bottom-center speedometer box, digital font "078 km/h" (`hud.asm`) | In Progress |
+| Fuel bar | Ahsan | Bottom-center fuel level gauge, E/F labels, level fill (`hud.asm`) | In Progress |
+| Drawing helpers and font | Ahsan | `put_pixel`, `fill_rect`, 8x8 font table, `draw_string` (`gfx.asm`, `font.asm`) | In Progress |
