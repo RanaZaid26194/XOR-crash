@@ -255,11 +255,25 @@ draw_traffic:
     push dx
     push si
     push di
+    push bp
     push es
 
-    ; TODO: draw 2-3 static cars at fixed lane coordinates
+    mov bp, traffic_rect_table
+traffic_loop:
+    mov ax, [cs:bp]
+    cmp ax, 0xFFFF
+    je traffic_done
+    mov bx, [cs:bp+2]
+    mov cx, [cs:bp+4]
+    mov dx, [cs:bp+6]
+    mov si, [cs:bp+8]
+    call fill_rect
+    add bp, 10
+    jmp traffic_loop
 
+traffic_done:
     pop es
+    pop bp
     pop di
     pop si
     pop dx
@@ -267,6 +281,152 @@ draw_traffic:
     pop bx
     pop ax
     ret
+
+; static traffic car rects (x, y, w, h, color)
+; format: 5 words per rect, ended by 0xFFFF
+; rects are painted in order (painter's algorithm), so later lines sit on top of earlier ones
+; every color is from the default vga palette (no new dac entries needed):
+;   0x00 black   0x14 dark gray   0x15 shadow gray   0x17 faint shadow   0x1B/0x1D chrome
+;   0x0F white   0x4D sky (glass reflection)   0x0C pink-white (light hot spot)
+;   red 0x28 / 0x40 highlight / 0x04 shade / 0x70 dark    amber 0x2A
+;   blue 0x20 / 0x09 highlight / 0x01 shade    yellow 0x2C / 0x44 highlight / 0x2B shade / 0x06 dark
+traffic_rect_table:
+    ; --- car 1: distant blue sedan (center lane, x=152..167, y=86..96) ---
+    dw 151, 96, 18, 1, 0x15         ; soft ground shadow (wide, dark gray)
+    dw 153, 96, 14, 1, 0x00         ; ground shadow core
+    dw 152, 94, 2, 2, 0x00          ; rear tire (left)
+    dw 166, 94, 2, 2, 0x00          ; rear tire (right)
+    dw 154, 95, 12, 1, 0x00         ; underbody gap
+    dw 152, 91, 16, 3, 0x20         ; lower body
+    dw 153, 90, 14, 1, 0x09         ; trunk lid highlight
+    dw 154, 94, 12, 1, 0x14         ; dark bumper
+    dw 154, 89, 12, 1, 0x20         ; cabin shell, row 3
+    dw 155, 88, 10, 1, 0x20         ; cabin shell, row 2
+    dw 156, 87, 8, 1, 0x20          ; cabin shell, row 1
+    dw 157, 86, 6, 1, 0x09          ; roof (lit from above)
+    dw 155, 89, 10, 1, 0x14         ; tinted rear window, row 3
+    dw 156, 88, 8, 1, 0x14          ; tinted rear window, row 2
+    dw 157, 87, 6, 1, 0x14          ; tinted rear window, row 1
+    dw 158, 87, 2, 1, 0x4D          ; sky reflection on glass, diagonal 1/3
+    dw 157, 88, 2, 1, 0x4D          ; sky reflection on glass, diagonal 2/3
+    dw 156, 89, 2, 1, 0x4D          ; sky reflection on glass, diagonal 3/3
+    dw 152, 91, 3, 2, 0x28          ; taillight (left)
+    dw 165, 91, 3, 2, 0x28          ; taillight (right)
+    dw 154, 91, 1, 1, 0x0C          ; taillight hot spot (left)
+    dw 165, 91, 1, 1, 0x0C          ; taillight hot spot (right)
+    dw 157, 91, 6, 3, 0x14          ; license plate recess
+    dw 158, 92, 4, 1, 0x0F          ; license plate
+    dw 158, 93, 4, 1, 0x1B          ; license plate, lower edge
+
+    ; --- car 2: mid-range red coupe (left lane, x=100..125, y=105..123) ---
+    dw 98, 122, 30, 1, 0x15         ; soft ground shadow
+    dw 100, 122, 26, 1, 0x00        ; ground shadow core
+    dw 102, 123, 22, 1, 0x17        ; faint shadow falloff
+    dw 100, 116, 5, 6, 0x00         ; rear tire (left)
+    dw 121, 116, 5, 6, 0x00         ; rear tire (right)
+    dw 103, 117, 1, 5, 0x14         ; tire sidewall highlight (left)
+    dw 122, 117, 1, 5, 0x14         ; tire sidewall highlight (right)
+    dw 105, 120, 16, 2, 0x00        ; underbody gap
+    dw 107, 120, 2, 1, 0x1B         ; exhaust tip (left)
+    dw 117, 120, 2, 1, 0x1B         ; exhaust tip (right)
+    dw 108, 105, 10, 1, 0x40        ; roof (glossy highlight)
+    dw 106, 106, 14, 1, 0x28        ; cabin row 1
+    dw 105, 107, 16, 1, 0x28        ; cabin row 2
+    dw 104, 108, 18, 1, 0x28        ; cabin row 3
+    dw 103, 109, 20, 2, 0x28        ; cabin rows 4-5
+    dw 102, 111, 22, 1, 0x28        ; cabin base / C-pillar flare
+    dw 108, 106, 10, 1, 0x14        ; rear glass row 1
+    dw 107, 107, 12, 1, 0x14        ; rear glass row 2
+    dw 106, 108, 14, 1, 0x14        ; rear glass row 3
+    dw 105, 109, 16, 2, 0x14        ; rear glass rows 4-5
+    dw 104, 111, 18, 1, 0x14        ; rear glass base
+    dw 109, 107, 2, 1, 0x4D         ; sky reflection, diagonal 1/3
+    dw 108, 108, 2, 1, 0x4D         ; sky reflection, diagonal 2/3
+    dw 107, 109, 2, 1, 0x4D         ; sky reflection, diagonal 3/3
+    dw 110, 111, 6, 1, 0x28         ; high-mount brake light
+    dw 112, 111, 2, 1, 0x0C         ; brake light hot spot
+    dw 100, 110, 3, 2, 0x04         ; side mirror (left)
+    dw 123, 110, 3, 2, 0x04         ; side mirror (right)
+    dw 101, 112, 24, 1, 0x70        ; ducktail spoiler
+    dw 101, 113, 24, 1, 0x40        ; trunk lid highlight
+    dw 100, 114, 26, 4, 0x28        ; rear body panel
+    dw 101, 118, 24, 1, 0x04        ; lower body shade
+    dw 103, 118, 20, 1, 0x1B        ; bumper chrome edge
+    dw 103, 119, 20, 1, 0x14        ; rear bumper
+    dw 101, 114, 7, 3, 0x70         ; taillight housing (left)
+    dw 118, 114, 7, 3, 0x70         ; taillight housing (right)
+    dw 101, 115, 2, 2, 0x2A         ; amber turn signal (left)
+    dw 123, 115, 2, 2, 0x2A         ; amber turn signal (right)
+    dw 103, 115, 4, 2, 0x28         ; red brake light (left)
+    dw 119, 115, 4, 2, 0x28         ; red brake light (right)
+    dw 104, 115, 2, 1, 0x0C         ; brake light hot spot (left)
+    dw 120, 115, 2, 1, 0x0C         ; brake light hot spot (right)
+    dw 109, 114, 8, 4, 0x14         ; license plate recess
+    dw 110, 115, 6, 3, 0x0F         ; license plate
+    dw 111, 116, 1, 1, 0x14         ; plate character
+    dw 113, 116, 1, 1, 0x14         ; plate character
+    dw 115, 116, 1, 1, 0x14         ; plate character
+
+    ; --- car 3: foreground yellow suv (right lane, x=198..233, y=121..145) ---
+    dw 195, 144, 42, 1, 0x15        ; soft ground shadow
+    dw 198, 144, 36, 1, 0x00        ; ground shadow core
+    dw 201, 145, 30, 1, 0x17        ; faint shadow falloff
+    dw 198, 136, 6, 8, 0x00         ; rear tire (wide stance) (left)
+    dw 228, 136, 6, 8, 0x00         ; rear tire (wide stance) (right)
+    dw 201, 137, 1, 7, 0x14         ; tire sidewall highlight (left)
+    dw 230, 137, 1, 7, 0x14         ; tire sidewall highlight (right)
+    dw 204, 141, 24, 3, 0x00        ; underbody gap
+    dw 203, 121, 26, 1, 0x18        ; roof rack crossbar
+    dw 203, 121, 2, 1, 0x14         ; rack foot (left)
+    dw 227, 121, 2, 1, 0x14         ; rack foot (right)
+    dw 202, 122, 28, 1, 0x44        ; roof edge highlight
+    dw 201, 123, 30, 7, 0x2C        ; cabin / D-pillars
+    dw 201, 123, 1, 7, 0x2B         ; D-pillar shade (left)
+    dw 230, 123, 1, 7, 0x2B         ; D-pillar shade (right)
+    dw 205, 123, 22, 1, 0x14        ; rear window row 1
+    dw 204, 124, 24, 6, 0x14        ; rear window
+    dw 210, 123, 12, 1, 0x28        ; high-mount brake light
+    dw 214, 123, 4, 1, 0x0C         ; brake light hot spot
+    dw 209, 124, 3, 1, 0x4D         ; sky reflection, band A row 1
+    dw 207, 125, 3, 1, 0x4D         ; sky reflection, band A row 2
+    dw 205, 126, 3, 1, 0x4D         ; sky reflection, band A row 3
+    dw 215, 124, 1, 1, 0x4D         ; sky reflection, band B row 1
+    dw 213, 125, 1, 1, 0x4D         ; sky reflection, band B row 2
+    dw 211, 126, 1, 1, 0x4D         ; sky reflection, band B row 3
+    dw 214, 128, 8, 1, 0x00         ; rear wiper blade
+    dw 213, 129, 1, 1, 0x00         ; wiper pivot
+    dw 197, 126, 4, 3, 0x14         ; side mirror (left)
+    dw 231, 126, 4, 3, 0x14         ; side mirror (right)
+    dw 197, 126, 4, 1, 0x1B         ; mirror highlight (left)
+    dw 231, 126, 4, 1, 0x1B         ; mirror highlight (right)
+    dw 199, 130, 34, 1, 0x44        ; tailgate shoulder highlight
+    dw 198, 131, 36, 7, 0x2C        ; tailgate panel
+    dw 198, 131, 2, 7, 0x2B         ; tailgate edge shade (left)
+    dw 232, 131, 2, 7, 0x2B         ; tailgate edge shade (right)
+    dw 204, 138, 24, 1, 0x2B        ; lower tailgate shade
+    dw 211, 131, 10, 1, 0x06        ; tailgate handle
+    dw 203, 139, 26, 1, 0x1B        ; bumper chrome edge
+    dw 203, 140, 26, 1, 0x14        ; rear bumper
+    dw 205, 141, 22, 1, 0x15        ; bumper underside
+    dw 221, 142, 4, 1, 0x1D         ; exhaust tip
+    dw 221, 143, 4, 1, 0x15         ; exhaust tip shade
+    dw 199, 131, 5, 7, 0x70         ; taillight housing (left)
+    dw 228, 131, 5, 7, 0x70         ; taillight housing (right)
+    dw 200, 132, 3, 3, 0x28         ; red brake light (left)
+    dw 229, 132, 3, 3, 0x28         ; red brake light (right)
+    dw 201, 133, 1, 1, 0x0C         ; brake light hot spot (left)
+    dw 230, 133, 1, 1, 0x0C         ; brake light hot spot (right)
+    dw 200, 135, 3, 2, 0x2A         ; amber turn signal (left)
+    dw 229, 135, 3, 2, 0x2A         ; amber turn signal (right)
+    dw 209, 133, 14, 6, 0x14        ; license plate recess
+    dw 211, 134, 10, 4, 0x0F        ; license plate
+    dw 211, 137, 10, 1, 0x1B        ; license plate lower edge
+    dw 212, 135, 1, 2, 0x14         ; plate character
+    dw 214, 135, 1, 2, 0x14         ; plate character
+    dw 216, 135, 1, 2, 0x14         ; plate character
+    dw 218, 135, 1, 2, 0x14         ; plate character
+
+    dw 0xFFFF                   ; end marker
 
 ; ---
 ; 3. car bonnet and dashboard cowl
