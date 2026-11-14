@@ -197,6 +197,88 @@ draw_fuel_bar:
     ret
 
 ; ---
+; Element 8: steering wheel, cut off by the right and bottom edges
+; centre (299, 179), rim about radius 36 to 42, hub about radius 11
+; d = dx*dx + dy*dy, and the limits are r*r +/- r so the circle
+; edge rounds properly instead of looking chewed up
+; order: spokes first, then the loop draws rim and hub on top
+; ---
+draw_steering_wheel:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+
+    ; left spoke, tucked under the hub
+    mov ax, 263
+    mov bx, 177
+    mov cx, 28
+    mov dx, 5
+    mov si, 0x00
+    call fill_rect
+
+    ; right spoke, runs off the screen edge
+    mov ax, 308
+    mov bx, 177
+    mov cx, 12
+    mov dx, 5
+    mov si, 0x00
+    call fill_rect
+
+    mov bp, -42             ; bp = dy
+whl_row:
+    mov di, -42             ; di = dx
+whl_col:
+    mov ax, di
+    imul di                 ; dx * dx
+    mov cx, ax
+    mov ax, bp
+    imul bp                 ; dy * dy
+    add ax, cx              ; ax = d
+
+    cmp ax, 132
+    jbe whl_hub             ; inside the hub
+    cmp ax, 1260
+    jb whl_next             ; between hub and rim
+    cmp ax, 1806
+    ja whl_next             ; outside the rim
+    mov si, 0x00            ; rim colour, near black like the figure
+    jmp whl_plot
+whl_hub:
+    mov si, 0x08            ; hub colour, dark gray
+
+whl_plot:
+    mov ax, di
+    add ax, 299             ; x
+    cmp ax, 320
+    jae whl_next            ; off screen (negative too)
+    mov bx, bp
+    add bx, 179             ; y
+    cmp bx, 200
+    jae whl_next
+    call put_pixel
+
+whl_next:
+    inc di
+    cmp di, 20
+    jle whl_col
+    inc bp
+    cmp bp, 20
+    jle whl_row
+
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
 ; rounded_rect: filled rect with the corners cut a bit
 ; AX = x, BX = y, CX = width, DX = height, SI = colour
 ; stacks 3 rects, each one a bit wider than the last
