@@ -762,11 +762,59 @@ draw_time_bar:
     push dx
     push si
     push di
+    push bp
     push es
 
-    ; TODO: draw vertical time bar frame and fill
+    ; 1. outer black frame border (x=8..13, y=20..138, 6x119)
+    mov ax, 8
+    mov bx, 20
+    mov cx, 6
+    mov dx, 119
+    mov si, 0x00
+    call fill_rect
+
+    ; 2. inner empty cavity background (x=9..12, y=21..137, 4x117)
+    mov ax, 9
+    mov bx, 21
+    mov cx, 4
+    mov dx, 117
+    mov si, 0x14
+    call fill_rect
+
+    ; 3. solid red fill (bottom 60%, 70 rows high from y=68 to 137)
+    mov ax, 9
+    mov bx, 68
+    mov cx, 4
+    mov dx, 70
+    mov si, 0x28
+    call fill_rect
+
+    ; 4. left column highlight (glossy shine)
+    mov ax, 9
+    mov bx, 68
+    mov cx, 1
+    mov dx, 70
+    mov si, 0x40
+    call fill_rect
+
+    ; 5. right column shade (dark red)
+    mov ax, 12
+    mov bx, 68
+    mov cx, 1
+    mov dx, 70
+    mov si, 0x04
+    call fill_rect
+
+    ; 6. top meniscus / cap highlight (pure white glint)
+    mov ax, 9
+    mov bx, 68
+    mov cx, 4
+    mov dx, 1
+    mov si, 0x0F
+    call fill_rect
 
     pop es
+    pop bp
     pop di
     pop si
     pop dx
