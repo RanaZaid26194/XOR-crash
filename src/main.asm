@@ -9,10 +9,6 @@
 draw_time_bar:
     ret
 
-; 2. distance and score display
-draw_dist_score:
-    ret
-
 ; 3. road surface and white lane dividers
 draw_road_lanes:
     ret
@@ -25,18 +21,6 @@ draw_traffic:
 draw_bonnet:
     ret
 
-; 6. speed box showing current speed
-draw_speed_box:
-    ret
-
-; 7. fuel gauge bar
-draw_fuel_bar:
-    ret
-
-; 8. steering wheel on the right
-draw_steering_wheel:
-    ret
-
 ; ---
 ; main program entry
 ; ---
@@ -47,11 +31,12 @@ start:
     int 0x10
 
     ; call our phase 1 screen elements
-    call draw_time_bar
-    call draw_dist_score
+    ; world first, then the hud on top so nothing gets painted over
     call draw_road_lanes
     call draw_traffic
     call draw_bonnet
+    call draw_time_bar
+    call draw_dist_score
     call draw_speed_box
     call draw_fuel_bar
     call draw_steering_wheel
@@ -67,3 +52,10 @@ start:
     ; exit program cleanly back to dos
     mov ax, 0x4c00
     int 0x21
+
+; ---
+; shared files, kept after the exit code so they never run by accident
+; ---
+%include "src/gfx.asm"
+%include "src/font.asm"
+%include "src/hud.asm"
