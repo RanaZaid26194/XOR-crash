@@ -63,7 +63,7 @@ Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 | Left Arrow | Steer one lane left (does nothing at the left edge lane) |
 | Right Arrow | Steer one lane right (does nothing at the right edge lane) |
 | Down Arrow | Reverse (only active at speed 0, never used for braking) |
-| Select Highway level in start menu |
+| Select Highway level in start menu | |
 
 ## Phases and Deadlines
 
@@ -88,4 +88,4 @@ The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, ti
 | Distance and score | Ahsan | Top HUD readout text, distance/score layout, "Time" label (`hud.asm`) | In Progress |
 | Speed box | Ahsan | Bottom-center speedometer box, digital font "078 km/h" (`hud.asm`) | In Progress |
 | Fuel bar | Ahsan | Bottom-center fuel level gauge, E/F labels, level fill (`hud.asm`) | In Progress |
-| Drawing helpers and font | Ahsan | `put_pixel`, `fill_rect`, 8x8 font table, `draw_string` (`gfx.asm`, `font.asm`) | In Progress |
+| Drawing helpers and font | Ahsan | `put_pixel`, `fill_rect`, 8x8 font table, `draw_string` (`gfx.asm`, `font.asm`) | Done |
