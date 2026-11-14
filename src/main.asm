@@ -36,6 +36,6 @@ start:
 ; shared files, kept after the exit code so they never run by accident
 ; ---
 %include "src/gfx.asm"
-;%include "src/font.asm"
+%include "src/font.asm"
 %include "src/scene.asm"
 %include "src/hud.asm"
