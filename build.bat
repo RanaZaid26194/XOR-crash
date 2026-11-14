@@ -1,7 +1,9 @@
 @echo off
-rem assemble 8086 source into com binary
-tools\nasm.exe -f bin src\main.asm -o build\xorcrash.com
-if errorlevel 1 goto build_error
+rem assemble 8086 source into com binary using dosbox (nasm.exe is 16-bit)
+if exist build\xorcrash.com del build\xorcrash.com
+tools\dosbox.exe -c "mount c ." -c "c:" -c "tools\nasm.exe -f bin src\main.asm -o build\xorcrash.com" -c "exit" -noconsole
+
+if not exist build\xorcrash.com goto build_error
 
 echo build succeeded: build\xorcrash.com
 
