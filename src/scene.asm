@@ -431,6 +431,11 @@ traffic_rect_table:
 ; ---
 ; 3. car bonnet and dashboard cowl
 ; ---
+; this one owns 10 dac slots of its own (0xF6 to 0xFF) and loads them at the top of
+; draw_bonnet, so nobody else has to call a palette routine for the hood
+;   0xF6 to 0xFD is an orange ramp from dark to light (call them l0 to l7)
+;   0xFE and 0xFF are pale bluish glass tints for the sky reflections on the dash
+; the dashboard grays come from the default vga ramp (0x11 to 0x1F), nothing new needed
 draw_bonnet:
     push ax
     push bx
@@ -438,11 +443,177 @@ draw_bonnet:
     push dx
     push si
     push di
+    push bp
     push es
 
-    ; TODO: draw orange bonnet and dark dashboard cowl
+    mov ax, 0xA000
+    mov es, ax
+    cld
+
+    ; 0. load the hood palette
+    mov dx, 0x03C8
+    mov al, 0xF6                ; first slot we own
+    out dx, al
+    inc dx
+    mov si, bonnet_pal
+    mov cx, 30                  ; 10 colors * 3 bytes
+bonnet_pal_loop:
+    mov al, [cs:si]
+    out dx, al
+    inc si
+    loop bonnet_pal_loop
+
+    ; 1. hood: rows 152 to 175, centered on x = 160
+    ; half width hw = 65 + 2 * dy, so the edges flare outwards like the road does
+    ; every row is painted as a stack of bands, outer edge first on the left side and then
+    ; mirrored on the right. going from the outer edge towards the middle:
+    ;   1px contour, 2px dark roll off, 4px roll off, the flat body, a 1px groove,
+    ;   a 1px lit rim, then the raised center dome and the crease at x = 159 / 160
+    ; the dome half width c1 = 14 + dy / 2 so it flares at the same rate as the hood
+    ; body length = hw minus c1 minus 8, that makes every row add up to exactly hw per side
+    ; hood_shade_tab nudges the whole ramp up or down per row (bright at the nose, dark at the base)
+    xor bp, bp                  ; bp = dy, 0 to 23
+
+bonnet_row_loop:
+    mov ax, bp
+    add ax, 152
+    mov cx, 320
+    mul cx                      ; dx:ax = y * 320
+    mov di, ax
+
+    mov bx, bp
+    shl bx, 1
+    add bx, 65                  ; bx = hw
+    add di, 160
+    sub di, bx                  ; di = left end of the hood on this row
+
+    mov ax, bp
+    shr ax, 1
+    add ax, 14
+    mov si, ax                  ; si = c1
+
+    mov dx, bx
+    sub dx, si
+    sub dx, 8                   ; dx = length of the flat body
+
+    mov bx, bp
+    add bx, hood_shade_tab
+    mov bl, [cs:bx]
+    add bl, 0xF6                ; bl = ramp origin for this row (l0 plus the shade nudge)
+
+    ; left half, outer edge towards the middle
+    mov al, 0xF6                ; contour never changes shade
+    stosb
+    mov cx, 2
+    mov al, bl
+    add al, 1
+    rep stosb
+    mov cx, 4
+    mov al, bl
+    add al, 2
+    rep stosb
+    mov cx, dx
+    mov al, bl
+    add al, 3                   ; flat body, the main orange
+    rep stosb
+    mov al, bl
+    add al, 1                   ; groove around the dome
+    stosb
+    mov al, bl
+    add al, 5                   ; lit rim of the dome
+    stosb
+    mov cx, si
+    sub cx, 2
+    mov al, bl
+    add al, 4                   ; dome top
+    rep stosb
+    mov al, 0xFC                ; crease highlight, x = 159
+    stosb
+
+    ; right half, middle towards the outer edge
+    mov al, bl
+    add al, 1                   ; crease shadow, x = 160
+    stosb
+    mov cx, si
+    sub cx, 2
+    mov al, bl
+    add al, 4
+    rep stosb
+    mov al, bl
+    add al, 5
+    stosb
+    mov al, bl
+    add al, 1
+    stosb
+    mov cx, dx
+    mov al, bl
+    add al, 3
+    rep stosb
+    mov cx, 4
+    mov al, bl
+    add al, 2
+    rep stosb
+    mov cx, 2
+    mov al, bl
+    add al, 1
+    rep stosb
+    mov al, 0xF6
+    stosb
+
+    inc bp
+    cmp bp, 24
+    jae bonnet_hood_done        ; loop body is too long for a short jump back
+    jmp bonnet_row_loop
+bonnet_hood_done:
+
+    ; 2. dashboard body: rows 178 to 199, one gray per row from cowl_shade_tab
+    ; (this used to clobber ax before di was copied, which is where the stray black ticks came from)
+    mov bp, 178
+cowl_row_loop:
+    mov ax, 320
+    mul bp
+    mov di, ax
+    add di, 8
+    mov bx, bp
+    sub bx, 178
+    add bx, cowl_shade_tab
+    mov al, [cs:bx]
+    mov cx, 304
+    rep stosb
+    inc bp
+    cmp bp, 200
+    jb cowl_row_loop
+
+    ; 3. all the small stuff from the rect table (same idea as the traffic cars)
+    mov bp, bonnet_rect_table
+bonnet_rect_loop:
+    mov ax, [cs:bp]
+    cmp ax, 0xFFFF
+    je bonnet_rect_done
+    mov bx, [cs:bp+2]
+    mov cx, [cs:bp+4]
+    mov dx, [cs:bp+6]
+    mov si, [cs:bp+8]
+    call fill_rect
+    add bp, 10
+    jmp bonnet_rect_loop
+bonnet_rect_done:
+
+    ; 4. defroster slats, thin light lines every 4px on top of the black recesses
+    ; fill_rect might leave es somewhere else so set it again to be safe
+    mov ax, 0xA000
+    mov es, ax
+    cld
+    mov al, 0x17
+    mov di, 184 * 320 + 26      ; left grille, first slat
+    mov cx, 28
+    call bonnet_slats
+    mov di, 184 * 320 + 185     ; right grille is the mirror image
+    mov cx, 28
+    call bonnet_slats
 
     pop es
+    pop bp
     pop di
     pop si
     pop dx
@@ -450,6 +621,136 @@ draw_bonnet:
     pop bx
     pop ax
     ret
+
+; draws cx vertical slats, 4 rows tall and 4px apart, starting at di (color in al)
+bonnet_slats:
+    mov [es:di], al
+    mov [es:di+320], al
+    mov [es:di+640], al
+    mov [es:di+960], al
+    add di, 4
+    loop bonnet_slats
+    ret
+
+; added to 0xF6 for every hood row (dy 0 to 23), signed, so the nose catches more sky
+; and the base near the windshield sits in shadow
+hood_shade_tab:
+    db 1, 2, 2, 1, 1, 1, 1, 0
+    db 0, 0, 0, 0, 0, 0, 0, 0
+    db -1, -1, -1, -1, -1, -1, -1, -1
+
+; gray per dashboard row 178 to 199, lighter at the top where the glass lights it
+cowl_shade_tab:
+    db 0x18, 0x17, 0x17, 0x16, 0x16                 ; 178 to 182
+    db 0x15, 0x15, 0x15, 0x15, 0x15, 0x15, 0x15     ; 183 to 189
+    db 0x14, 0x14, 0x14, 0x14, 0x14                 ; 190 to 194
+    db 0x13, 0x13, 0x13, 0x12, 0x12                 ; 195 to 199
+
+; dac values (6 bit), slots 0xF6 to 0xFF
+; the base orange l3 is a hair brighter than the old 0x2A so the hood still reads the same
+bonnet_pal:
+    db 36, 11, 0                ; 0xF6 l0 contour
+    db 47, 17, 0                ; 0xF7 l1
+    db 57, 25, 0                ; 0xF8 l2
+    db 63, 33, 0                ; 0xF9 l3 main orange
+    db 63, 41, 3                ; 0xFA l4
+    db 63, 50, 12               ; 0xFB l5
+    db 63, 57, 26               ; 0xFC l6
+    db 63, 62, 44               ; 0xFD l7 hot spot
+    db 26, 34, 42               ; 0xFE glass tint
+    db 34, 43, 52               ; 0xFF glass tint, lighter
+
+; hood and dash details (x, y, w, h, color), 5 words per rect, ended by 0xFFFF
+; painted in order so later lines sit on top of earlier ones
+bonnet_rect_table:
+    ; --- hood nose ---
+    dw 95, 152, 130, 1, 0xF6        ; front lip, dark line against the road
+    dw 100, 153, 120, 1, 0xFC       ; leading edge catching the sky
+
+    ; --- hood vents on the dome, left then right ---
+    dw 147, 160, 9, 5, 0x00         ; recess
+    dw 148, 161, 7, 1, 0xF8         ; slat
+    dw 148, 163, 7, 1, 0xF8         ; slat
+    dw 147, 165, 9, 1, 0xFB         ; lower lip lit from above
+    dw 164, 160, 9, 5, 0x00
+    dw 165, 161, 7, 1, 0xF8
+    dw 165, 163, 7, 1, 0xF8
+    dw 164, 165, 9, 1, 0xFB
+
+    ; --- sky reflection on the hood, runs parallel to the hood edge (2px per row) ---
+    dw 122, 155, 6, 1, 0xFC         ; wide streak
+    dw 120, 156, 6, 1, 0xFC
+    dw 118, 157, 6, 1, 0xFC
+    dw 116, 158, 6, 1, 0xFC
+    dw 114, 159, 6, 1, 0xFC
+    dw 112, 160, 6, 1, 0xFC
+    dw 110, 161, 6, 1, 0xFC
+    dw 130, 155, 2, 1, 0xFD         ; thin hot streak next to it
+    dw 128, 156, 2, 1, 0xFD
+    dw 126, 157, 2, 1, 0xFD
+    dw 124, 158, 2, 1, 0xFD
+    dw 122, 159, 2, 1, 0xFD
+    dw 205, 156, 3, 1, 0xFC         ; small one on the right
+    dw 207, 157, 3, 1, 0xFC
+    dw 209, 158, 3, 1, 0xFC
+    dw 211, 159, 3, 1, 0xFC
+
+    ; --- windshield base: wipers parked on the hood and the rubber seal ---
+    dw 90, 172, 41, 1, 0x00         ; left wiper blade, parked flat
+    dw 86, 171, 3, 3, 0x18          ; left pivot
+    dw 189, 172, 41, 1, 0x00        ; right wiper blade, mirror image
+    dw 231, 171, 3, 3, 0x18         ; right pivot
+    dw 51, 174, 218, 1, 0x14        ; rubber seal
+    dw 49, 175, 222, 1, 0x00        ; seal shadow, last hood row
+
+    ; --- cowl top trim and the dark groove under it ---
+    dw 8, 176, 304, 1, 0x19         ; chrome strip
+    dw 24, 176, 272, 1, 0x1B        ; brighter in the middle where the light hits it
+    dw 90, 176, 140, 1, 0x1D
+    dw 130, 176, 60, 1, 0x1E        ; small glint, not full white so it doesn't look like a bar
+    dw 8, 177, 304, 1, 0x00         ; groove
+
+    ; --- side pillars, black with a soft inner edge (rows 176 to 199) ---
+    dw 0, 176, 6, 24, 0x00
+    dw 6, 176, 1, 24, 0x11
+    dw 7, 176, 1, 24, 0x13
+    dw 312, 176, 1, 24, 0x13
+    dw 313, 176, 1, 24, 0x11
+    dw 314, 176, 6, 24, 0x00
+
+    ; --- windshield reflections on the dash top, slanting left as they go down ---
+    dw 72, 178, 5, 1, 0xFE
+    dw 70, 179, 5, 1, 0xFE
+    dw 68, 180, 5, 1, 0xFE
+    dw 66, 181, 5, 1, 0xFE
+    dw 64, 182, 5, 1, 0xFE
+    dw 84, 178, 2, 1, 0xFF
+    dw 82, 179, 2, 1, 0xFF
+    dw 80, 180, 2, 1, 0xFF
+    dw 78, 181, 2, 1, 0xFF
+    dw 76, 182, 2, 1, 0xFF
+    dw 232, 178, 5, 1, 0xFE
+    dw 230, 179, 5, 1, 0xFE
+    dw 228, 180, 5, 1, 0xFE
+    dw 226, 181, 5, 1, 0xFE
+    dw 224, 182, 5, 1, 0xFE
+    dw 244, 178, 2, 1, 0xFF
+    dw 242, 179, 2, 1, 0xFF
+    dw 240, 180, 2, 1, 0xFF
+    dw 238, 181, 2, 1, 0xFF
+    dw 236, 182, 2, 1, 0xFF
+
+    ; --- defroster grilles, left then right (slats get added after, see draw_bonnet) ---
+    dw 24, 183, 112, 6, 0x00        ; recess
+    dw 24, 189, 112, 1, 0x18        ; lower lip
+    dw 184, 183, 112, 6, 0x00
+    dw 184, 189, 112, 1, 0x18
+
+    ; --- seam between the upper pad and the lower fascia ---
+    dw 8, 193, 304, 1, 0x11         ; dark line
+    dw 8, 194, 304, 1, 0x16         ; light edge right below it
+
+    dw 0xFFFF                       ; end marker
 
 ; ---
 ; 4. vertical time bar on the left edge
