@@ -84,8 +84,8 @@ The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, ti
 | Bonnet and cockpit view | Zaid | Orange bonnet geometry, dashboard contour, cockpit frame (`scene.asm`) | In Progress |
 | Time bar | Zaid | Vertical bar on the left edge, frame outline, progress fill (`scene.asm`) | In Progress |
 | Setup and draw order | Zaid | Mode 13h init, palette, calling the draw routines in order (`main.asm`) | In Progress |
-| Steering wheel | Ahsan | Steering wheel rim, center hub, three-point spokes (`hud.asm`) | In Progress |
-| Distance and score | Ahsan | Top HUD readout text, distance/score layout, "Time" label (`hud.asm`) | In Progress |
-| Speed box | Ahsan | Bottom-center speedometer box, digital font "078 km/h" (`hud.asm`) | In Progress |
-| Fuel bar | Ahsan | Bottom-center fuel level gauge, E/F labels, level fill (`hud.asm`) | In Progress |
+| Steering wheel | Ahsan | Steering wheel rim, center hub, left and right spokes, clipped at the screen edges (`hud.asm`) | Done |
+| Distance and score | Ahsan | Top HUD readout text, distance/score layout, "Time" label (`hud.asm`) | Done |
+| Speed box | Ahsan | Bottom-left of centre rounded speedometer box, big 7 segment digits "078" with a small km/h label (`hud.asm`) | Done |
+| Fuel bar | Ahsan | Bottom-right of centre fuel level gauge, E/F labels, level fill (`hud.asm`) | Done |
 | Drawing helpers and font | Ahsan | `put_pixel`, `fill_rect`, 8x8 font table, `draw_string` (`gfx.asm`, `font.asm`) | Done |

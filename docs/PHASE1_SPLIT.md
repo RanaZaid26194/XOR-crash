@@ -15,13 +15,13 @@ text
 offset = (Y * 320) + X = (Y << 8) + (Y << 6) + X
 Screen Regions:
 
-Y: 0 .. 79: Sky backdrop (light blue/cyan) and upper HUD.
+Y: 0 .. 86: Sky backdrop (light blue/cyan) and upper HUD.
 
-Y: 80: Horizon line dividing background sky from terrain.
+Y: 87: Horizon line dividing background sky from terrain.
 
-Y: 80 .. 149: Road in perspective, road shoulders (green terrain), and traffic vehicles.
+Y: 87 .. 142: Road in perspective, road shoulders (green terrain), and traffic vehicles.
 
-Y: 150 .. 199: Cockpit view (orange car bonnet, dashboard contour, steering wheel, speed box, fuel bar).
+Y: 143 .. 199: Cockpit view (orange car bonnet from Y 143, dark gray dashboard (colour 0x12) from Y 167, steering wheel, speed box, fuel bar).
 
 2. Work Division
 The 8 required elements are split equally, 4 each. The split is by layer, not by element, so neither partner has to ask the other for coordinates while coding. Zaid owns everything that lives in the 3D world: the road, the cars sitting on it, the bonnet, and the time bar on the left edge. Ahsan owns the instruments and text drawn on top of the scene, plus the shared drawing helpers.
@@ -46,7 +46,7 @@ Agree on this once and then each person works alone in their own files. Nothing 
 File	Owner	Contents	Status
 src/main.asm	Zaid	Entry point, mode 13h init, palette, draw order, wait for key, back to text mode	In Progress
 src/scene.asm	Zaid	draw_road_lanes, draw_traffic, draw_bonnet, draw_time_bar	In Progress
-src/hud.asm	Ahsan	draw_dist_score, draw_speed_box, draw_fuel_bar, draw_steering_wheel	In Progress
+src/hud.asm	Ahsan	draw_dist_score, draw_speed_box, draw_fuel_bar, draw_steering_wheel	Done
 src/gfx.asm	Ahsan	put_pixel, fill_rect	Done
 src/font.asm	Ahsan	8x8 font table, draw_string	Done
 main.asm includes the other files. Nobody edits a file they do not own.
@@ -73,17 +73,17 @@ draw_steering_wheel
 Steps 1 to 4 are Zaid's, steps 5 to 8 are Ahsan's. The speed box, fuel bar and wheel sit on top of the dashboard, which is why they come after the bonnet.
 
 3.3 Screen Zones
-Each person only draws inside their own zones. These are approximate and come from Figure 1 scaled to 320x200.
+Each person only draws inside their own zones. These were re-measured from Figure 1 of the course PDF scaled to 320x200 (about plus or minus 3 px). They replace the older approximate values, so read the horizon in Module 1 as Y 87 and the dashboard as starting at Y 167.
 
 Element	Owner	Approx. position
 Time bar (vertical)	Zaid	X 8 to 13, Y 20 to 138
-"Time" label	Ahsan	X 2, Y 10 (just above the time bar)
-Distance and score text	Ahsan	X 105, Y 8 to 22
-Horizon	Zaid	Y 80
-Bonnet and dashboard	Zaid	Y 142 to 199
-Speed box	Ahsan	X 125 to 175, Y 168 to 196
-Fuel bar	Ahsan	X 182 to 232, Y 172 to 194
-Steering wheel	Ahsan	centre about X 275, Y 175
+"Time" label	Ahsan	X 2, Y 11 (just above the time bar)
+Distance and score text	Ahsan	Top left. DIST at X 12, Y 2. SCORE at X 40, Y 11 (same line as "Time")
+Horizon	Zaid	Y 87
+Bonnet and dashboard	Zaid	Orange bonnet arch from Y 143, dark gray dashboard (colour 0x12) Y 167 to 199
+Speed box	Ahsan	X 97 to 157, Y 173 to 197 (left of centre)
+Fuel bar	Ahsan	X 173 to 234. "FUEL" label Y 171, bar Y 180 to 189, "E" and "F" below the bar at Y 192
+Steering wheel	Ahsan	centre about X 299, Y 179, outer radius about 42, cut off by the right and bottom screen edges
 3.4 Helper Conventions (gfx.asm and font.asm)
 Every helper preserves all registers it touches, sets ES to 0xA000 itself, and restores the old ES before returning.
 
@@ -179,50 +179,50 @@ Call the draw routines in the order from section 3.2, wait for a key, then retur
 
 Module 2: Instruments, Text & Helpers (Assigned to: Ahsan)
 1. Distance and Score Display (draw_dist_score)
-Location: Top center and right section (Y = 8 to 22).
+Location: Top left (Y = 2 to 18), as in Figure 1.
 
 Components:
 
-Distance readout: "DIST 420 / 1000 m" located around X = 105, Y = 8 in cyan (color 0x03).
+Distance readout: "DIST 420 / 1000 m" at X = 12, Y = 2 in white (color 0x0F).
 
-Score readout: "SCORE 4793" located around X = 105, Y = 16 in yellow (color 0x0E).
+Score readout: "SCORE 4793" at X = 40, Y = 11 in yellow (color 0x0E), on the same line as the "Time" label.
 
-"Time" label: small white text at X = 2, Y = 10, sitting just above Zaid's time bar.
+"Time" label: small white text at X = 2, Y = 11, sitting just above Zaid's time bar.
 
 Text rendering: character bitmap plotting using the font table in font.asm (standard 8x8 character cells).
 
 2. Speedometer Box (draw_speed_box)
-Location: Centered on the lower dashboard (X = 125 to 175, Y = 168 to 196).
+Location: Left of centre on the lower dashboard (X = 97 to 157, Y = 173 to 197).
 
 Components:
 
-Housing: dark bordered rectangular panel (color 0x00 background with 0x18 gray border).
+Housing: rounded panel (color 0x00 background with a 1 px light gray 0x07 border, corners cut by 2 px).
 
-Speed Value: large digital readout "078" in bright white/yellow digits (color 0x0F / 0x0E).
+Speed Value: large digital readout "078" drawn as 7 segment digits with 2 px strokes, 9x14 px each, in yellow (color 0x0E).
 
-Speed Unit: sub text "km/h" in smaller white/cyan lettering below the digits.
+Speed Unit: tiny 5 px tall "km/h" in white (color 0x0F) below the digits, drawn from its own small bitmaps.
 
 3. Fuel Gauge Bar (draw_fuel_bar)
-Location: Placed next to the speed box on the dashboard (X = 182 to 232, Y = 172 to 194).
+Location: Right of centre on the dashboard (X = 173 to 234, Y = 171 to 198).
 
 Components:
 
-Header: small "FUEL" text centered above the gauge.
+Header: small "FUEL" text above the left end of the gauge.
 
-Markers: "E" (Empty) on the left side, "F" (Full) on the right side.
+Markers: "E" (Empty) and "F" (Full) in gray (color 0x07) below the left and right ends of the bar at Y 192, so they do not touch the frame.
 
 Gauge Bar: framed horizontal bar filled to ~50% in green/amber (color 0x02 / 0x2C) representing half tank for the static scene.
 
 4. Steering Wheel (draw_steering_wheel)
-Location: Placed in the right side cockpit area (center approx X = 275, Y = 175).
+Location: Right side of the cockpit (center approx X = 299, Y = 179). The wheel is cut off by the right and bottom screen edges, so drawing must be clipped.
 
 Geometry:
 
-Outer wheel rim: circular or octagonal border ring (outer radius ~28 px, inner radius ~22 px) in dark gray/black (color 0x14 / 0x00).
+Outer wheel rim: circular border ring (outer radius ~42 px, inner radius ~36 px) in near black (color 0x00), like Figure 1.
 
-Central horn hub: solid disk or rounded box (radius ~8 px).
+Central horn hub: solid dark gray disk (radius ~11 px, color 0x08).
 
-Three spokes: left horizontal spoke, right horizontal spoke, and bottom vertical spoke linking the rim to the center hub.
+Spokes: a left and a right horizontal spoke (5 px thick, near black) joining the rim to the hub. The right one runs off the screen edge.
 
 5. Shared Helpers (gfx.asm and font.asm)
 Status: Done.

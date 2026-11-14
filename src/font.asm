@@ -1,6 +1,7 @@
 ; font.asm - 8x8 font table and draw_string
 ; glyphs use an 8x8 cell with a spare bottom row
 ; I, T and Y use single-pixel stems
+; NASM 0.98.39 friendly: no dot labels, binary literals use trailing b
 
 ; draws a zero terminated string straight into video memory
 ; ds:si = text, ax = x, bx = y, dl = colour
@@ -24,15 +25,15 @@ draw_string:
     mov ax, 0xA000
     mov es, ax
 
-.next:
+ds_next:
     lodsb
     cmp al, 0
-    je .done
+    je ds_done
     call fnt_glyph
     add di, 8               ; next cell
-    jmp .next
+    jmp ds_next
 
-.done:
+ds_done:
     pop es
     pop di
     pop si
@@ -50,9 +51,9 @@ fnt_glyph:
     push di
 
     sub al, 32
-    jc .skip                ; below space
+    jc fg_skip              ; below space
     cmp al, 91
-    jae .skip               ; past 'z' after subtracting 32
+    jae fg_skip             ; past 'z' after subtracting 32
 
     xor ah, ah
     mov cl, 3
@@ -61,28 +62,28 @@ fnt_glyph:
     mov bx, ax
     mov ch, 8               ; 8 rows
 
-.row:
+fg_row:
     mov al, [bx]
     inc bx
     push di
     mov cl, 8
 
-.col:
+fg_col:
     shl al, 1               ; leftmost bit drops into carry
-    jnc .blank
+    jnc fg_blank
     mov [es:di], dl
 
-.blank:
+fg_blank:
     inc di
     dec cl
-    jnz .col
+    jnz fg_col
 
     pop di
     add di, 320             ; down one row
     dec ch
-    jnz .row
+    jnz fg_row
 
-.skip:
+fg_skip:
     pop di
     pop cx
     pop bx

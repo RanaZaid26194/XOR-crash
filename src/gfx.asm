@@ -1,4 +1,5 @@
 ; gfx.asm - shared drawing helpers
+; NASM 0.98.39 friendly: no dot labels
 
 ; paints one pixel
 ; ax = x, bx = y, si = colour (low byte)
@@ -37,7 +38,7 @@ fill_rect:
     push es
 
     cmp dx, 0
-    je .done                ; nothing to draw
+    je fr_done              ; nothing to draw
 
     mov bp, cx              ; width, cx gets used up by rep
     mov di, ax              ; x
@@ -53,16 +54,16 @@ fill_rect:
     add di, ax
 
     mov ax, si              ; colour goes in al for stosb
-.row:
+fr_row:
     mov cx, bp
     push di
     rep stosb               ; one row
     pop di
     add di, 320             ; next row down
     dec dx
-    jnz .row
+    jnz fr_row
 
-.done:
+fr_done:
     pop es
     pop bp
     pop di
