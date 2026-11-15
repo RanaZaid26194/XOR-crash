@@ -2,7 +2,7 @@ Phase 1 Task Split: Screen Setup
 This document specifies the architecture, screen layout, and division of work for Phase 1 of the Dr. Driving Lite (XOR Crash) project.
 
 1. Overview and Screen Architecture
-Phase 1 requires drawing the complete static cockpit scene in VGA Mode 13h (320x200, 256 colors) without animation. All 8 visual elements from Figure 1 of the course project specification must be visible at their designated positions.
+Phase 1 requires drawing the complete static cockpit scene in VGA Mode 13h (320x200, 256 colors) without animation. All 10 visual elements from Figure 1 of the course project specification must be visible at their designated positions.
 
 Video Memory and Coordinate Layout
 Mode: VGA 13h (320 columns x 200 rows, linear byte per pixel).
@@ -21,23 +21,25 @@ Y: 87: Horizon line dividing background sky from terrain.
 
 Y: 87 .. 142: Road in perspective, road shoulders (green terrain), and traffic vehicles.
 
-Y: 143 .. 199: Cockpit view (orange car bonnet from Y 143, dark gray dashboard (colour 0x12) from Y 167, steering wheel, speed box, fuel bar).
+Y: 143 .. 199: Cockpit view (orange car bonnet from Y 143, dark gray dashboard (colour 0x12) from Y 167, steering wheel, pedals, speed box, indicator box, fuel bar).
 
 2. Work Division
-The 8 required elements are split equally, 4 each. The split is by layer, not by element, so neither partner has to ask the other for coordinates while coding. Zaid owns everything that lives in the 3D world: the road, the cars sitting on it, the bonnet, and the time bar on the left edge. Ahsan owns the instruments and text drawn on top of the scene, plus the shared drawing helpers.
+The 10 elements are split 4 for Zaid and 6 for Ahsan, because the pedals and the indicator buttons are dashboard instruments and sit on Ahsan's layer. The split is by layer, not by element, so neither partner has to ask the other for coordinates while coding. Zaid owns everything that lives in the 3D world: the road, the cars sitting on it, the bonnet, and the time bar on the left edge. Ahsan owns the instruments and text drawn on top of the scene, plus the shared drawing helpers.
 
 #	Zaid: World Scene & Cockpit Frame	Ahsan: Instruments, Text & Helpers
 1	Road and Lane Lines (Element 3)	Distance & Score (Element 2)
 2	Traffic Obstacle Cars (Element 4)	Speedometer Box (Element 6)
 3	Bonnet & Dashboard (Element 5)	Fuel Gauge Bar (Element 7)
 4	Time Bar (Element 1)	Steering Wheel (Element 8)
-5	main.asm, mode 13h setup, palette	gfx.asm and font.asm (shared helpers)
-Difficulty is balanced on both sides. Each person gets one hard item (the road for Zaid, the wheel for Ahsan), two medium items and one easy item, plus a setup job of about the same size.
+5	none	Accelerator and Brake Pedals (Element 9)
+6	none	Indicator Buttons (Element 10)
+7	main.asm, mode 13h setup, palette	gfx.asm and font.asm (shared helpers)
+Difficulty is balanced on both sides. Each person gets one hard item (the road for Zaid, the wheel for Ahsan), two medium items and one easy item, plus a setup job of about the same size. Ahsan also took the pedals (medium) and the indicator buttons (easy) on top of that.
 
 Difficulty	Zaid	Ahsan
 Hard	Road and lane lines	Steering wheel
-Medium	Traffic cars, bonnet	Speed box, distance and score
-Easy	Time bar	Fuel bar
+Medium	Traffic cars, bonnet	Speed box, distance and score, pedals
+Easy	Time bar	Fuel bar, indicator buttons
 Setup	main.asm, mode 13h, palette	gfx.asm, font.asm
 3. Shared Contract
 Agree on this once and then each person works alone in their own files. Nothing below needs a second conversation.
@@ -46,7 +48,7 @@ Agree on this once and then each person works alone in their own files. Nothing 
 File	Owner	Contents	Status
 src/main.asm	Zaid	Entry point, mode 13h init, palette, draw order, wait for key, back to text mode	In Progress
 src/scene.asm	Zaid	draw_road_lanes, draw_traffic, draw_bonnet, draw_time_bar	In Progress
-src/hud.asm	Ahsan	draw_dist_score, draw_speed_box, draw_fuel_bar, draw_steering_wheel	Done
+src/hud.asm	Ahsan	draw_dist_score, draw_speed_box, draw_fuel_bar, draw_steering_wheel, draw_pedals, draw_indicators	Done
 src/gfx.asm	Ahsan	put_pixel, fill_rect	Done
 src/font.asm	Ahsan	8x8 font table, draw_string	Done
 main.asm includes the other files. Nobody edits a file they do not own.
@@ -70,20 +72,28 @@ draw_fuel_bar
 
 draw_steering_wheel
 
-Steps 1 to 4 are Zaid's, steps 5 to 8 are Ahsan's. The speed box, fuel bar and wheel sit on top of the dashboard, which is why they come after the bonnet.
+draw_pedals
+
+draw_indicators
+
+Steps 1 to 4 are Zaid's, steps 5 to 10 are Ahsan's. The speed box, fuel bar, wheel, pedals and indicator box sit on top of the dashboard, which is why they come after the bonnet.
 
 3.3 Screen Zones
 Each person only draws inside their own zones. These were re-measured from Figure 1 of the course PDF scaled to 320x200 (about plus or minus 3 px). They replace the older approximate values, so read the horizon in Module 1 as Y 87 and the dashboard as starting at Y 167.
 
 Element	Owner	Approx. position
 Time bar (vertical)	Zaid	X 8 to 13, Y 20 to 138
-"Time" label	Ahsan	X 2, Y 11 (just above the time bar)
-Distance and score text	Ahsan	Top left. DIST at X 12, Y 2. SCORE at X 40, Y 11 (same line as "Time")
+"Time" label	Ahsan	X 3, Y 13 (own row under SCORE, just above the time bar)
+Distance and score text	Ahsan	SCORE top left at X 2, Y 2 (yellow). DIST top right from X 198 to 318, Y 2 (white)
 Horizon	Zaid	Y 87
 Bonnet and dashboard	Zaid	Orange bonnet arch from Y 143, dark gray dashboard (colour 0x12) Y 167 to 199
-Speed box	Ahsan	X 97 to 157, Y 173 to 197 (left of centre)
-Fuel bar	Ahsan	X 173 to 234. "FUEL" label Y 171, bar Y 180 to 189, "E" and "F" below the bar at Y 192
+Accelerator and brake pedals	Ahsan	Brake X 9 to 26, Y 164 to 193. Accelerator X 30 to 51, Y 146 to 193. Both float 6 px above the bottom edge
+Speed box	Ahsan	X 58 to 117, Y 178 to 199
+Indicator box (left, hazard, right)	Ahsan	X 124 to 181, Y 178 to 199. Symbols sit in 16 x 16 cells at X 129, 146 and 163
+Fuel bar	Ahsan	X 187 to 250, Y 178 to 199. "FUEL" label Y 182, cells Y 190 to 195, "E" and "F" on both sides of the cells at Y 191
 Steering wheel	Ahsan	centre about X 299, Y 179, outer radius about 42, cut off by the right and bottom screen edges
+Bottom strip of the dashboard, left to right: pedals (X 9 to 51), speed box (58 to 117), indicator box (124 to 181), fuel bar (187 to 250), steering wheel. None of them overlap.
+
 3.4 Helper Conventions (gfx.asm and font.asm)
 Every helper preserves all registers it touches, sets ES to 0xA000 itself, and restores the old ES before returning.
 
@@ -179,37 +189,37 @@ Call the draw routines in the order from section 3.2, wait for a key, then retur
 
 Module 2: Instruments, Text & Helpers (Assigned to: Ahsan)
 1. Distance and Score Display (draw_dist_score)
-Location: Top left (Y = 2 to 18), as in Figure 1.
+Location: SCORE top left, DIST top right (Y = 2 to 18).
 
 Components:
 
-Distance readout: "DIST 420 / 1000 m" at X = 12, Y = 2 in white (color 0x0F).
+Distance readout: "DIST 420 / 1000 m" at X = 198, Y = 2 in white (color 0x0F), ends at X 318.
 
-Score readout: "SCORE 4793" at X = 40, Y = 11 in yellow (color 0x0E), on the same line as the "Time" label.
+Score readout: "SCORE 4793" at X = 2, Y = 2 in yellow (color 0x0E).
 
-"Time" label: small white text at X = 2, Y = 11, sitting just above Zaid's time bar.
+"Time" label: small white text at X = 3, Y = 13, sitting just above Zaid's time bar.
 
 Text rendering: character bitmap plotting using the font table in font.asm (standard 8x8 character cells).
 
 2. Speedometer Box (draw_speed_box)
-Location: Left of centre on the lower dashboard (X = 97 to 157, Y = 173 to 197).
+Location: Left of centre on the lower dashboard (X = 58 to 117, Y = 178 to 199).
 
 Components:
 
 Housing: rounded panel (color 0x00 background with a 1 px light gray 0x07 border, corners cut by 2 px).
 
-Speed Value: large digital readout "078" drawn as 7 segment digits with 2 px strokes, 9x14 px each, in yellow (color 0x0E).
+Speed Value: large digital readout "078" drawn as 7 segment digits with 1 px strokes, 7x11 px each, in yellow (color 0x0E).
 
 Speed Unit: tiny 5 px tall "km/h" in white (color 0x0F) below the digits, drawn from its own small bitmaps.
 
 3. Fuel Gauge Bar (draw_fuel_bar)
-Location: Right of centre on the dashboard (X = 173 to 234, Y = 171 to 198).
+Location: Right of centre on the dashboard (X = 187 to 250, Y = 178 to 199).
 
 Components:
 
 Header: small "FUEL" text above the left end of the gauge.
 
-Markers: "E" (Empty) and "F" (Full) in gray (color 0x07) below the left and right ends of the bar at Y 192, so they do not touch the frame.
+Markers: "E" (Empty) and "F" (Full) in gray (color 0x07) on the left and right sides of the cells at Y 191.
 
 Gauge Bar: framed horizontal bar filled to ~50% in green/amber (color 0x02 / 0x2C) representing half tank for the static scene.
 
@@ -224,7 +234,35 @@ Central horn hub: solid dark gray disk (radius ~11 px, color 0x08).
 
 Spokes: a left and a right horizontal spoke (5 px thick, near black) joining the rim to the hub. The right one runs off the screen edge.
 
-5. Shared Helpers (gfx.asm and font.asm)
+5. Accelerator and Brake Pedals (draw_pedals)
+Location: Bottom left of the dashboard, X = 9 to 51. Both pedals float 6 px above the bottom edge (they end at Y = 193), so the bottom corners are rounded and outlined like the top ones.
+
+Components:
+
+Brake: the smaller pedal on the far left, X = 9 to 26, Y = 164 to 193 (18 x 30 px).
+
+Accelerator: the bigger pedal next to it, X = 30 to 51, Y = 146 to 193 (22 x 48 px).
+
+Look: plain grippy rubber pads with no text. Black rounded outline, dark rubber body (color 0x17), a light glint along the top, light shading on the left side and darker shading on the right side, and horizontal grip ribs (a dark groove with a lit lip under it).
+
+Both pedals are drawn by one routine (draw_pedal) that reads its size and position from variables, so the two calls only differ in the numbers.
+
+Static for Phase 1, nothing reacts to touch yet.
+
+6. Indicator Buttons (draw_indicators)
+Location: Between the speed box and the fuel bar, one shared rounded panel at X = 124 to 181, Y = 178 to 199 (same look as the speed and fuel boxes).
+
+Components:
+
+Left arrow (green), hazard triangle (red) and right arrow (green), each centred in a 16 x 16 cell at X = 129, 146 and 163.
+
+The symbols are the buttons and the lights in one, so there is no second set of lamps. Unlit is a mid colour, lit is a lighter colour.
+
+ind_state says what is on: bit 0 left, bit 1 right, bit 2 hazard. Hazard lights both arrows as well, like a real car. It stays 0 for the static scene (set it to 7 to check the lit look).
+
+Symbols are small 1 colour bitmaps drawn by draw_bitmap.
+
+7. Shared Helpers (gfx.asm and font.asm)
 Status: Done.
 
 gfx.asm: put_pixel and fill_rect implemented using the register convention in section 3.4.
@@ -279,7 +317,7 @@ Each partner must implement, verify, and commit their assigned elements individu
 
 Do not bundle multiple completed elements into one commit.
 
-Suggested Commit Sequence (6 commits each):
+Suggested Commit Sequence (6 commits for Zaid, 8 for Ahsan):
 
 Zaid:
 
@@ -308,6 +346,10 @@ add speedometer box and kmh label
 add fuel gauge bar and markers
 
 draw steering wheel
+
+add accelerator and brake pedals
+
+add indicator buttons
 
 Testing Before Committing:
 

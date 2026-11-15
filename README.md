@@ -1,6 +1,6 @@
 # XOR Crash
 
-XOR Crash is a first-person driving game inspired by Dr. Driving Lite, developed for our Computer Organization and Assembly Language (COAL) university course. The game runs in 16-bit real mode on an 8086/8088 CPU target using VGA mode 13h (320x200 resolution with 256 colours). Players view the road from the car cockpit with an orange bonnet, steering wheel and dashboard gauges, navigating down a multi-lane highway with oncoming traffic, managing time and fuel, and finally maneuvering into a marked parking bay.
+XOR Crash is a first-person driving game inspired by Dr. Driving Lite, developed for our Computer Organization and Assembly Language (COAL) university course. The game runs in 16-bit real mode on an 8086/8088 CPU target using VGA mode 13h (320x200 resolution with 256 colours). Players view the road from the car cockpit with an orange bonnet, steering wheel, dashboard gauges, pedals and indicator buttons, navigating down a multi-lane highway with oncoming traffic, managing time and fuel, and finally maneuvering into a marked parking bay.
 
 ## Tools Setup
 
@@ -69,13 +69,13 @@ Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 
 | Phase | Content | Deadline |
 | --- | --- | --- |
-| Phase 1: Screen Setup | Static screen layout with all 8 visual elements in VGA mode 13h | Wednesday, 18 November 2026 |
+| Phase 1: Screen Setup | Static screen layout with all 10 visual elements in VGA mode 13h | Wednesday, 18 November 2026 |
 | Phase 2: Highway Driving and Collisions | Controls, oncoming traffic movement, scoring, collision detection, time and fuel drainage | Monday, 23 November 2026 |
 | Phase 3: Parking (Final) | Start menu, parking bay scene, parking proximity sensor, end-to-end game flow | Sunday, 29 November 2026 |
 
 ## Who Worked on What
 
-The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, time bar) and the program setup. Ahsan owns the instruments and text on top (wheel, speed box, fuel bar, distance and score) and the shared drawing helpers.
+The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, time bar) and the program setup. Ahsan owns the instruments and text on top (wheel, pedals, indicator buttons, speed box, fuel bar, distance and score) and the shared drawing helpers.
 
 | Feature / Task | Assigned Partner | Scope / Module | Status |
 | --- | --- | --- | --- |
@@ -88,4 +88,6 @@ The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, ti
 | Distance and score | Ahsan | Top HUD readout text, distance/score layout, "Time" label (`hud.asm`) | Done |
 | Speed box | Ahsan | Bottom-left of centre rounded speedometer box, big 7 segment digits "078" with a small km/h label (`hud.asm`) | Done |
 | Fuel bar | Ahsan | Bottom-right of centre fuel level gauge, E/F labels, level fill (`hud.asm`) | Done |
+| Accelerator and brake pedals | Ahsan | Two rubber pads bottom left, the brake is small and the accelerator is the bigger one, rounded outline with grip ribs, floating 6 px above the bottom edge (`hud.asm`) | Done |
+| Indicator buttons | Ahsan | Shared panel between speed box and fuel bar with left arrow, hazard triangle and right arrow, lit/unlit state through `ind_state` (`hud.asm`) | Done |
 | Drawing helpers and font | Ahsan | `put_pixel`, `fill_rect`, 8x8 font table, `draw_string` (`gfx.asm`, `font.asm`) | Done |

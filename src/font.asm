@@ -113,9 +113,9 @@ font_table:
     db 00111100b, 01000010b, 01000110b, 01001010b
     db 01100010b, 01000010b, 00111100b, 00000000b
 
-    ; character 1
-    db 00011000b, 00111000b, 00011000b, 00011000b
-    db 00011000b, 00011000b, 00111100b, 00000000b
+    ; character 1 - single-pixel stem
+    db 00010000b, 00110000b, 00010000b, 00010000b
+    db 00010000b, 00010000b, 00010000b, 00000000b
 
     ; character 2
     db 00111100b, 01000010b, 00000010b, 00001100b
@@ -270,9 +270,9 @@ font_table:
     db 01000000b, 01000000b, 01011100b, 01100010b
     db 01000010b, 01000010b, 01000010b, 00000000b
 
-    ; character i
-    db 00000000b, 00011000b, 00000000b, 00111000b
-    db 00011000b, 00011000b, 00111100b, 00000000b
+    ; character i - single-pixel stem
+    db 00000000b, 00010000b, 00000000b, 00110000b
+    db 00010000b, 00010000b, 00111000b, 00000000b
 
     ; ascii 106 not used, left blank
     times 8 db 0
@@ -290,3 +290,23 @@ font_table:
 
     ; ascii 110 to 122 not used, left blank
     times 104 db 0
+
+; ---------------------------------------------------------------
+; mini font for the hud (draw_tiny_str in hud.asm reads this)
+; 5 rows per letter, up to 5 columns, leftmost dot is bit 7
+; same order as tg_keys, so a new letter needs its key added there
+; and its 5 rows added in the same spot below
+; T, i and e were added at the end for the small "Time" label
+; ---------------------------------------------------------------
+tg_keys db "kmh/FUELTie", 0
+tg_font db 10010000b, 10100000b, 11000000b, 10100000b, 10010000b   ; k
+        db 00000000b, 11010000b, 10101000b, 10101000b, 10101000b   ; m
+        db 10000000b, 10000000b, 11100000b, 10010000b, 10010000b   ; h
+        db 00001000b, 00010000b, 00100000b, 01000000b, 10000000b   ; /
+        db 11100000b, 10000000b, 11000000b, 10000000b, 10000000b   ; F
+        db 10010000b, 10010000b, 10010000b, 10010000b, 01100000b   ; U
+        db 11100000b, 10000000b, 11000000b, 10000000b, 11100000b   ; E
+        db 10000000b, 10000000b, 10000000b, 10000000b, 11100000b   ; L
+        db 11111000b, 00100000b, 00100000b, 00100000b, 00100000b   ; T
+        db 00100000b, 00000000b, 01100000b, 00100000b, 01110000b   ; i
+        db 00000000b, 01100000b, 11110000b, 10000000b, 01110000b   ; e
