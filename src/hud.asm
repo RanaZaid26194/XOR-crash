@@ -1,98 +1,81 @@
-; hud.asm - mere 4 elements
+; hud.asm - mere 6 elements
 ; positions follow Figure 1, NASM 0.98.39 friendly (no dot labels)
+; layout of the bottom strip now (left to right):
+;   pedals 9..51, speed box 58..117, indicator box 124..181, fuel box 187..250, wheel
 
 ; ---
-; Element 2: distance, score and the "Time" label
+; Element 2: score, distance and the "Time" label
 ; plain white text gets lost on the pale sky, so every word is drawn with a
 ; 1 px black outline (draw_outlined), like old arcade games
 ; words are drawn one by one so the gaps stay small
 ; (a real space in the 8x8 font is a full 8 px, too wide)
+; SCORE is top left now, DIST is top right
 ; ---
 draw_dist_score:
-    push ax
-    push bx
-    push dx
-    push si
+    pusha
 
-    ; DIST 420 / 1000 m, white
-    mov bx, 2
-    mov dl, 0x0F
-
-    mov si, dsc_dist_a
-    mov ax, 12
+    mov di, dsc_table
+dsc_loop:
+    mov si, [di]            ; string, 0 = end of the table
+    cmp si, 0
+    je dsc_done
+    mov ax, [di + 2]        ; x
+    mov bx, [di + 4]        ; y
+    mov dl, [di + 6]        ; colour
     call draw_outlined
+    add di, 7
+    jmp dsc_loop
+dsc_done:
 
-    mov si, dsc_dist_b
-    mov ax, 48
-    call draw_outlined
-
-    mov si, dsc_dist_c
-    mov ax, 76
-    call draw_outlined
-
-    mov si, dsc_dist_d
-    mov ax, 88
-    call draw_outlined
-
-    mov si, dsc_dist_e
-    mov ax, 124
-    call draw_outlined
-
-    ; "Time" label, sits just above Zaid's time bar
+    ; "Time" label, small (tiny font, 5 px tall), own row under SCORE,
+    ; sits right above Zaid's time bar, black outline like the other text
     mov si, dsc_time_txt
-    mov ax, 2
-    mov bx, 11
-    mov dl, 0x0F
-    call draw_outlined
+    mov ax, 3
+    mov bx, 13
+    mov dx, 0x0F
+    call draw_tiny_outlined
 
-    ; SCORE 4793, yellow, same line as Time
-    mov bx, 11
-    mov dl, 0x0E
-
-    mov si, dsc_score_a
-    mov ax, 40
-    call draw_outlined
-
-    mov si, dsc_score_b
-    mov ax, 84
-    call draw_outlined
-
-    pop si
-    pop dx
-    pop bx
-    pop ax
+    popa
     ret
+
+; one line per word: string, x, y, colour (7 bytes), ended by a 0
+; SCORE is yellow top left, DIST is white top right (ends at x 318)
+dsc_table: 
+        dw dsc_score_a, 2, 2
+        db 0x0E
+        dw dsc_score_b, 46, 2
+        db 0x0E
+        dw dsc_dist_a, 198, 2
+        db 0x0F
+        dw dsc_dist_b, 234, 2
+        db 0x0F
+        dw dsc_dist_c, 262, 2
+        db 0x0F
+        dw dsc_dist_d, 274, 2
+        db 0x0F
+        dw dsc_dist_e, 310, 2
+        db 0x0F
+        dw 0
 
 ; ---
 ; Element 6: speedometer box
 ; rounded panel on rows 178 to 199, small thin 7 segment digits on the
 ; left (dim unlit segments behind them), km/h on the right, and a little
 ; led strip at the bottom that shows the speed level
+; moved left to make room for the indicator buttons, now X 58 to 117
 ; ---
 draw_speed_box:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
+    pusha
 
-    ; border (light gray), then black inside
-    mov ax, 97
+    mov ax, 58
     mov bx, 178
     mov cx, 60
     mov dx, 22
-    mov si, 0x07
-    call rounded_rect
-    mov ax, 98
-    mov bx, 179
-    mov cx, 58
-    mov dx, 20
-    mov si, 0x00
-    call rounded_rect
+    call draw_panel
 
     ; digits, 10 px apart
     mov si, spd_digits_txt
-    mov ax, 101
+    mov ax, 62
 spd_dloop:
     mov dl, [si]
     cmp dl, 0
@@ -113,7 +96,7 @@ spd_ddone:
 
     ; km/h next to the digits, bottom lined up with them
     mov si, spd_unit_txt
-    mov ax, 131
+    mov ax, 92
     mov bx, 187
     mov dx, 0x0F
     call draw_tiny_str
@@ -122,48 +105,33 @@ spd_ddone:
     mov word [lc_w], 3
     mov word [lc_h], 3
     mov si, spd_cell_cols
-    mov ax, 104
+    mov ax, 65
     mov bx, 194
     mov cx, 12
     mov dx, 8
     call draw_cells
 
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
 
 ; ---
 ; Element 7: fuel gauge (half full)
-; same rounded panel look as the speed box, X 168 to 239, rows 178 to 199
+; same rounded panel look as the speed box, X 187 to 250, rows 178 to 199
 ; tiny FUEL label on top, then E, 10 led cells (red to green) and F
+; pulled in a bit (64 wide now) so the steering wheel still has some air
 ; ---
 draw_fuel_bar:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
+    pusha
 
-    ; border (light gray), then black inside
-    mov ax, 168
+    mov ax, 187
     mov bx, 178
-    mov cx, 72
+    mov cx, 64
     mov dx, 22
-    mov si, 0x07
-    call rounded_rect
-    mov ax, 169
-    mov bx, 179
-    mov cx, 70
-    mov dx, 20
-    mov si, 0x00
-    call rounded_rect
+    call draw_panel
 
     ; "FUEL" label
     mov si, fuel_label_txt
-    mov ax, 193
+    mov ax, 208
     mov bx, 182
     mov dx, 0x0F
     call draw_tiny_str
@@ -172,7 +140,7 @@ draw_fuel_bar:
     mov word [lc_w], 3
     mov word [lc_h], 6
     mov si, fuel_cell_cols
-    mov ax, 185
+    mov ax, 200
     mov bx, 190
     mov cx, 10
     mov dx, 5
@@ -182,17 +150,13 @@ draw_fuel_bar:
     mov dx, 0x07
     mov bx, 191
     mov si, fuel_e_txt
-    mov ax, 175
+    mov ax, 194
     call draw_tiny_str
     mov si, fuel_f_txt
-    mov ax, 230
+    mov ax, 242
     call draw_tiny_str
 
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
 
 ; ---
@@ -201,32 +165,15 @@ draw_fuel_bar:
 ; copied from the reference photo: dark rim with a light arc on its upper
 ; left, a left spoke with two little button pads, a bottom spoke and a round
 ; button in the middle of the hub. every edge is hard so nothing looks blurry
+; the hub is orange, it uses the hood's palette slots 0xF9 and 0xF8 from scene.asm
 ; no right spoke, it ran into Zaid's black side pillar
 ; ---
 draw_steering_wheel:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
-    push bp
+    pusha
 
     ; spokes go down first, the rim and the hub get drawn over their ends
-    ; left spoke
-    mov ax, 262
-    mov bx, 175
-    mov cx, 29
-    mov dx, 8
-    mov si, 0x14
-    call fill_rect
-    ; bottom spoke
-    mov ax, 294
-    mov bx, 186
-    mov cx, 11
-    mov dx, 14
-    mov si, 0x14
-    call fill_rect
+    mov bp, whl_spokes
+    call draw_rects
 
     mov bp, -43             ; bp = dy
 whl_row:
@@ -258,10 +205,13 @@ whl_col:
     ja whl_plot
     jmp whl_arc             ; this stretch of the rim might get the light arc
 whl_btn:
-    mov si, 0x07
+    mov si, 0x07            ; centre button, back to the original light gray
     jmp whl_plot
 whl_hub:
-    mov si, 0x08
+    mov si, 0xF9            ; hub body, the hood's own orange (Zaid's draw_bonnet palette)
+    cmp ax, 110
+    jb whl_plot             ; inside of the hub stays bright orange
+    mov si, 0xF8            ; thin darker orange edge, gives the hub some depth
 
 whl_plot:
     mov ax, di
@@ -283,26 +233,10 @@ whl_next:
     jle whl_row
 
     ; two little button pads on the left spoke
-    mov ax, 275
-    mov bx, 177
-    mov cx, 3
-    mov dx, 4
-    mov si, 0x08
-    call fill_rect
-    mov ax, 280
-    mov bx, 177
-    mov cx, 3
-    mov dx, 4
-    mov si, 0x08
-    call fill_rect
+    mov bp, whl_pads
+    call draw_rects
 
-    pop bp
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
 
 ; ---
@@ -347,6 +281,242 @@ whl_arc_lit:
     jmp whl_plot
 whl_arc_no:
     jmp whl_plot
+
+; ---
+; Element 9: accelerator and brake pedals, bottom left
+; both are plain grippy rubber pads, no text on them. the accelerator is
+; the big one on the right, the brake is the smaller one next to it
+; they float 6 px above the bottom edge now (pd_y + pd_h = 194), so the
+; bottom corners are rounded and outlined like the top ones
+; just drawing for now, nothing reacts to touch yet
+; ---
+draw_pedals:
+    ; brake first, small and on the far left
+    mov word [pd_x], 9
+    mov word [pd_y], 164
+    mov word [pd_w], 18
+    mov word [pd_h], 30
+    mov word [pd_pitch], 5
+    call draw_pedal
+
+    ; accelerator, taller and wider
+    mov word [pd_x], 30
+    mov word [pd_y], 146
+    mov word [pd_w], 22
+    mov word [pd_h], 48
+    mov word [pd_pitch], 4
+    call draw_pedal
+    ret
+
+; ---
+; draw_pedal: one pedal, size and spot come from pd_x, pd_y, pd_w, pd_h
+; pd_pitch = rows between two grip ribs
+; pd_y + pd_h = 194, that leaves 6 px of free space under each pedal
+; ---
+draw_pedal:
+    pusha
+
+    ; outline and body are rounded rects, everything else plain rects
+    mov word [ped_fn], rounded_rect
+    mov bp, ped_rrects
+    call ped_rects
+    mov word [ped_fn], fill_rect
+    mov bp, ped_frects
+    call ped_rects
+
+    ; grip ribs, a dark groove with a lit lip right under it
+    mov bp, [pd_y]
+    add bp, 6               ; bp = row of the next groove
+pd_rib:
+    mov ax, [pd_y]
+    add ax, [pd_h]
+    sub ax, 6               ; last groove row, keeps the rib clear of the bottom outline
+    cmp bp, ax
+    ja pd_rib_done
+    mov ax, [pd_x]
+    add ax, 4
+    mov bx, bp
+    mov cx, [pd_w]
+    sub cx, 8
+    mov dx, 1
+    mov si, 0x12
+    call fill_rect
+    mov ax, [pd_x]
+    add ax, 4
+    mov bx, bp
+    inc bx
+    mov cx, [pd_w]
+    sub cx, 8
+    mov dx, 1
+    mov si, 0x1A
+    call fill_rect
+    add bp, [pd_pitch]
+    jmp pd_rib
+pd_rib_done:
+
+    popa
+    ret
+
+; ---
+; ped_rects: draw a table of rects relative to the pedal (pd_x, pd_y, pd_w, pd_h)
+; BP = table, [ped_fn] = rounded_rect or fill_rect, ended by 0xFFFF
+; 5 words per rect: x, y, w, h, colour
+;   x, y: 0 or more counts from the pedal's left and top edge,
+;         less than 0 counts back from its right and bottom edge
+;   w, h: more than 0 is the size itself, 0 or less is the pedal's width
+;         or height plus that (so 0 = as big as the pedal, -6 = 6 smaller)
+; ---
+ped_rects:
+    pusha
+
+pdr_loop:
+    mov ax, [bp]
+    cmp ax, 0xFFFF
+    je pdr_done
+    cmp ax, 0
+    jge pdr_x
+    add ax, [pd_w]
+pdr_x:
+    add ax, [pd_x]
+    mov bx, [bp + 2]
+    cmp bx, 0
+    jge pdr_y
+    add bx, [pd_h]
+pdr_y:
+    add bx, [pd_y]
+    mov cx, [bp + 4]
+    cmp cx, 0
+    jg pdr_w
+    add cx, [pd_w]
+pdr_w:
+    mov dx, [bp + 6]
+    cmp dx, 0
+    jg pdr_h
+    add dx, [pd_h]
+pdr_h:
+    mov si, [bp + 8]
+    call word [ped_fn]
+    add bp, 10
+    jmp pdr_loop
+pdr_done:
+
+    popa
+    ret
+
+ped_rrects:
+        dw 0, 0, 0, 0, 0x00          ; black outline, all four corners cut
+        dw 1, 1, -2, -2, 0x17        ; rubber body, one px in on every side
+        dw 0xFFFF
+ped_frects:
+        dw 3, 2, -6, 1, 0x1C         ; glint along the top
+        dw 1, 3, 1, -6, 0x1B         ; light on the left side, two columns
+        dw 2, 3, 1, -6, 0x19
+        dw -3, 3, 1, -6, 0x14        ; shade on the right side, two columns
+        dw -2, 3, 1, -6, 0x12
+        dw 0xFFFF
+
+; ---
+; Element 10: indicator buttons (left, hazard, right)
+; all three symbols sit in one shared box. they are the buttons and the
+; lights in one, so there is no second set of lamps. unlit = mid coloured
+; symbol, lit = lighter symbol
+; ind_state says what is on: bit 0 left, bit 1 right, bit 2 hazard
+; hazard on lights both arrows as well, like a real car
+; stays 0 for now, set it to 7 to see how they look when lit
+; ---
+draw_indicators:
+    pusha
+
+    ; one shared box for all three, same look as the speed and fuel boxes
+    mov ax, 124
+    mov bx, 178
+    mov cx, 58
+    mov dx, 22
+    call draw_panel
+
+    mov byte [ind_n], 3
+    mov si, ind_table
+ind_next:
+    mov ax, [si]            ; x
+    mov di, [si + 2]        ; bitmap
+    mov dl, [si + 4]        ; the state bit this button owns
+    mov cl, [si + 5]        ; lit colour
+    mov ch, [si + 6]        ; unlit colour
+    mov bx, 181             ; symbol cell top, symbols end up centred in the box
+    call draw_ind_button
+    add si, 7
+    dec byte [ind_n]
+    jnz ind_next
+
+    popa
+    ret
+
+; ---
+; draw_ind_button: one symbol, centred in a 16 x 16 cell
+; AX = x, BX = y, DI = bitmap, DL = its state bit, CL = lit colour, CH = unlit colour
+; ---
+draw_ind_button:
+    pusha
+
+    ; is this one on? hazard drags both arrows along
+    mov dh, [ind_state]
+    test dh, 4
+    jz ib_nohaz
+    or dh, 3
+ib_nohaz:
+    and dh, dl
+    mov dl, ch              ; off: unlit colour
+    jz ib_pick
+    mov dl, cl              ; on: lit colour
+ib_pick:
+    ; centre the symbol inside its cell
+    mov cl, 16
+    sub cl, [di + 1]
+    shr cl, 1
+    xor ch, ch
+    add ax, cx              ; x + (16 - width) / 2
+    mov cl, 16
+    sub cl, [di]
+    shr cl, 1
+    add bx, cx              ; y + (16 - rows) / 2
+    call draw_bitmap
+
+    popa
+    ret
+
+; ---
+; draw_bitmap: small 1 colour picture, up to 16 px wide
+; DI = data (db rows, db width, then one dw per row, leftmost dot is bit 15)
+; AX = x, BX = y, DL = colour
+; ---
+draw_bitmap:
+    pusha
+
+    xor dh, dh
+    mov si, dx              ; put_pixel wants the colour in si
+    xor ch, ch
+    mov cl, [di]
+    mov bp, cx              ; bp = rows left
+    add di, 2               ; skip the rows and width bytes
+bm_row:
+    mov dx, [di]
+    mov cx, 16
+    push ax                 ; remember where the row starts
+bm_col:
+    shl dx, 1
+    jnc bm_skip
+    call put_pixel
+bm_skip:
+    inc ax
+    loop bm_col
+    pop ax
+    inc bx
+    add di, 2
+    dec bp
+    jnz bm_row
+
+    popa
+    ret
 
 ; ---
 ; aa_blend: darken a palette colour by some quarters
@@ -427,14 +597,11 @@ aa_done:
 ; ---
 ; rounded_rect: filled rect with the corners cut a bit
 ; AX = x, BX = y, CX = width, DX = height, SI = colour
-; stacks 3 rects, each one a bit wider than the last
+; stacks 3 rects, each one a bit wider than the last (rr_tab says how much
+; each one is pulled in on x, on y, in width and in height)
 ; ---
 rounded_rect:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
+    pusha
 
     mov [rr_x], ax
     mov [rr_y], bx
@@ -442,44 +609,31 @@ rounded_rect:
     mov [rr_h], dx
     mov [rr_c], si
 
-    ; inset 2, full height
+    mov di, rr_tab
+rr_loop:
     mov ax, [rr_x]
-    add ax, 2
+    add ax, [di]
     mov bx, [rr_y]
+    add bx, [di + 2]
     mov cx, [rr_w]
-    sub cx, 4
+    sub cx, [di + 4]
     mov dx, [rr_h]
+    sub dx, [di + 6]
     mov si, [rr_c]
+    push di                 ; fill_rect might use di, keep our pointer safe
     call fill_rect
+    pop di
+    add di, 8
+    cmp di, rr_tab + 24
+    jb rr_loop
 
-    ; inset 1, one row in
-    mov ax, [rr_x]
-    inc ax
-    mov bx, [rr_y]
-    inc bx
-    mov cx, [rr_w]
-    sub cx, 2
-    mov dx, [rr_h]
-    sub dx, 2
-    mov si, [rr_c]
-    call fill_rect
-
-    ; full width, two rows in
-    mov ax, [rr_x]
-    mov bx, [rr_y]
-    add bx, 2
-    mov cx, [rr_w]
-    mov dx, [rr_h]
-    sub dx, 4
-    mov si, [rr_c]
-    call fill_rect
-
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
+
+; x in, y in, width less, height less
+rr_tab dw 2, 0, 4, 0            ; inset 2, full height
+       dw 1, 1, 2, 2            ; inset 1, one row in
+       dw 0, 2, 0, 4            ; full width, two rows in
 
 ; ---
 ; draw_big_digit: one 7 segment digit, 7 x 11 px, 1 px strokes, colour in bd_col
@@ -487,13 +641,7 @@ rounded_rect:
 ; segment bits: a=1 b=2 c=4 d=8 e=16 f=32 g=64
 ; ---
 draw_big_digit:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
-    push bp
+    pusha
 
     mov [bd_x], ax
     mov [bd_y], bx
@@ -527,13 +675,7 @@ bd_skip:
     dec byte [bd_cnt]
     jnz bd_loop
 
-    pop bp
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
 
 ; ---
@@ -542,12 +684,7 @@ bd_skip:
 ; AX = x, BX = y, DX = colour
 ; ---
 draw_tiny_glyph:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
+    pusha
 
     mov si, dx              ; put_pixel wants the colour in si
     mov ch, 5
@@ -569,12 +706,7 @@ tg_skip:
     dec ch
     jnz tg_row
 
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
 
 ; ---
@@ -583,10 +715,7 @@ tg_skip:
 ; AX = x, BX = y, DX = colour
 ; ---
 draw_tiny_str:
-    push ax
-    push cx
-    push si
-    push di
+    pusha
 
 tstr_next:
     mov cl, [si]
@@ -611,10 +740,7 @@ tstr_found:
     jmp tstr_next
 
 tstr_done:
-    pop di
-    pop si
-    pop cx
-    pop ax
+    popa
     ret
 
 ; ---
@@ -624,13 +750,7 @@ tstr_done:
 ; unlit cells are dim gray
 ; ---
 draw_cells:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
-    push bp
+    pusha
 
     mov [lc_n], cx
     mov bp, dx              ; bp counts the lit cells down
@@ -653,32 +773,28 @@ lc_draw:
     dec word [lc_n]
     jnz lc_loop
 
-    pop bp
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
 
 ; ---
 ; draw_outlined: draw_string with a black outline around it
-; same inputs as draw_string: SI = string, AX = x, BX = y, DL = colour
+; SI = string, AX = x, BX = y, DL = colour
+; draw_tiny_outlined: the same for the tiny font (draw_tiny_str)
+; SI = string, AX = x, BX = y, DX = colour
 ; first the string goes down black at the 8 neighbouring spots,
 ; then the real colour goes on top
 ; ---
+draw_tiny_outlined:
+    mov word [ol_fn], draw_tiny_str
+    jmp ol_start
 draw_outlined:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
+    mov word [ol_fn], draw_string
+ol_start:
+    pusha
 
     mov [ol_x], ax
     mov [ol_y], bx
-    mov [ol_c], dl
+    mov [ol_c], dx
     mov [ol_s], si          ; reload si before each call, just to be safe
     mov di, ol_offs
     mov cx, 8
@@ -690,25 +806,71 @@ ol_loop:
     mov al, [di]
     cbw
     add ax, [ol_x]
-    mov dl, 0x00
+    xor dx, dx              ; black
     mov si, [ol_s]
-    call draw_string
+    call word [ol_fn]
     add di, 2
     loop ol_loop
 
     mov ax, [ol_x]
     mov bx, [ol_y]
-    mov dl, [ol_c]
+    mov dx, [ol_c]
     mov si, [ol_s]
-    call draw_string
+    call word [ol_fn]
 
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    popa
     ret
+
+; ---
+; draw_panel: gray border with a black inside (speed, fuel and indicator box)
+; AX = x, BX = y, CX = width, DX = height
+; ---
+draw_panel:
+    pusha
+
+    mov si, 0x07
+    call rounded_rect
+    inc ax
+    inc bx
+    sub cx, 2
+    sub dx, 2
+    mov si, 0x00
+    call rounded_rect
+
+    popa
+    ret
+
+; ---
+; draw_rects: a list of fill_rect calls from a table (same idea as Zaid's
+; traffic and bonnet tables). BP = table, 5 words per rect (x, y, w, h, colour),
+; ended by 0xFFFF
+; ---
+draw_rects:
+    pusha
+
+dr_loop:
+    mov ax, [bp]
+    cmp ax, 0xFFFF
+    je dr_done
+    mov bx, [bp + 2]
+    mov cx, [bp + 4]
+    mov dx, [bp + 6]
+    mov si, [bp + 8]
+    call fill_rect
+    add bp, 10
+    jmp dr_loop
+dr_done:
+
+    popa
+    ret
+
+; steering wheel rects
+whl_spokes dw 262, 175, 29, 8, 0x14     ; left spoke
+           dw 294, 186, 11, 14, 0x14    ; bottom spoke
+           dw 0xFFFF
+whl_pads   dw 275, 177, 3, 4, 0x08      ; two little button pads on the left spoke
+           dw 280, 177, 3, 4, 0x08
+           dw 0xFFFF
 
 ; ---
 ; data
@@ -743,16 +905,50 @@ lc_w   dw 0
 lc_h   dw 0
 lc_n   dw 0
 
-whl_lvl db 0
 aa_next db 0x80
 aa_rgb  db 0, 0, 0
 aa_map  times 768 db 0
 
 ol_x   dw 0
 ol_y   dw 0
-ol_c   db 0
+ol_c   dw 0
+ol_fn  dw 0
 ol_s   dw 0
 ol_offs db -1, -1, 0, -1, 1, -1, -1, 0, 1, 0, -1, 1, 0, 1, 1, 1
+
+; pedal scratch
+pd_x     dw 0
+pd_y     dw 0
+pd_w     dw 0
+pd_h     dw 0
+pd_pitch dw 4
+ped_fn   dw 0
+
+; indicator scratch
+ind_n   db 0
+ind_state db 0          ; bit 0 left, bit 1 right, bit 2 hazard
+
+; one line per button: x, bitmap, state bit, lit colour, unlit colour (7 bytes)
+; arrows are green, hazard is red, unlit ones are medium and solid, lit ones go lighter
+ind_table dw 129, bmp_arrow_l
+          db 1, 0x48, 0x78
+          dw 146, bmp_hazard
+          db 4, 0x40, 0x04
+          dw 163, bmp_arrow_r
+          db 2, 0x48, 0x78
+
+; arrow pointing left, 9 x 9 (rows, width)
+bmp_arrow_l db 9, 9
+            dw 0x0800, 0x1800, 0x3800, 0x7F80, 0xFF80, 0x7F80, 0x3800, 0x1800, 0x0800
+
+; same arrow mirrored, pointing right
+bmp_arrow_r db 9, 9
+            dw 0x0800, 0x0C00, 0x0E00, 0xFF00, 0xFF80, 0xFF00, 0x0E00, 0x0C00, 0x0800
+
+; hazard sign, one plain triangle, 10 rows x 11 wide
+bmp_hazard: 
+        db 10, 11
+        dw 0x0400, 0x0A00, 0x0A00, 0x1100, 0x1100, 0x2080, 0x2080, 0x4040, 0x4040, 0xFFE0
 
 ; led colours: green, then yellow, then red for the speed strip
 spd_cell_cols  db 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0E, 0x0E, 0x0E, 0x0C, 0x0C, 0x0C
@@ -760,7 +956,8 @@ spd_cell_cols  db 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0E, 0x0E, 0x0E, 0x0C, 0x
 fuel_cell_cols db 0x0C, 0x0C, 0x0E, 0x0E, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A
 
 ; segments a to g: x offset, y offset, width, height
-bd_segs db 1, 0, 5, 1
+bd_segs:
+        db 1, 0, 5, 1
         db 6, 1, 1, 4
         db 6, 6, 1, 4
         db 1, 10, 5, 1
@@ -770,14 +967,3 @@ bd_segs db 1, 0, 5, 1
 
 ; which segments are lit for 0 to 9
 bd_masks db 63, 6, 91, 79, 102, 109, 125, 7, 127, 111
-
-; tiny letters, 5 rows each, same order as tg_keys
-tg_keys db "kmh/FUEL", 0
-tg_font db 10010000b, 10100000b, 11000000b, 10100000b, 10010000b   ; k
-        db 00000000b, 11010000b, 10101000b, 10101000b, 10101000b   ; m
-        db 10000000b, 10000000b, 11100000b, 10010000b, 10010000b   ; h
-        db 00001000b, 00010000b, 00100000b, 01000000b, 10000000b   ; /
-        db 11100000b, 10000000b, 11000000b, 10000000b, 10000000b   ; F
-        db 10010000b, 10010000b, 10010000b, 10010000b, 01100000b   ; U
-        db 11100000b, 10000000b, 11000000b, 10000000b, 11100000b   ; E
-        db 10000000b, 10000000b, 10000000b, 10000000b, 11100000b   ; L
