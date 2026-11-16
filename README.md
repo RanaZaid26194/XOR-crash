@@ -79,11 +79,11 @@ The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, ti
 
 | Feature / Task | Assigned Partner | Scope / Module | Status |
 | --- | --- | --- | --- |
-| Road and lane lines | Zaid | World perspective, sky and grass, highway boundary, lane dashes (`scene.asm`) | In Progress |
-| Traffic cars | Zaid | Fixed vehicle boxes on the lanes, perspective sizes, color accents (`scene.asm`) | In Progress |
-| Bonnet and cockpit view | Zaid | Orange bonnet geometry, dashboard contour, cockpit frame (`scene.asm`) | In Progress |
-| Time bar | Zaid | Vertical bar on the left edge, frame outline, progress fill (`scene.asm`) | In Progress |
-| Setup and draw order | Zaid | Mode 13h init, palette, calling the draw routines in order (`main.asm`) | In Progress |
+| Road and lane lines | Zaid | World perspective, sky and grass, highway boundary, lane dashes (`scene.asm`) | Done |
+| Traffic cars | Zaid | Fixed vehicle boxes on the lanes, perspective sizes, color accents (`scene.asm`) | Done |
+| Bonnet and cockpit view | Zaid | Orange bonnet geometry, dashboard contour, cockpit frame (`scene.asm`) | Done |
+| Time bar | Zaid | Vertical bar on the left edge, frame outline, progress fill (`scene.asm`) | Done |
+| Setup and draw order | Zaid | Mode 13h init, palette, calling the draw routines in order (`main.asm`) | Done |
 | Steering wheel | Ahsan | Steering wheel rim, center hub, left and right spokes, clipped at the screen edges (`hud.asm`) | Done |
 | Distance and score | Ahsan | Top HUD readout text, distance/score layout, "Time" label (`hud.asm`) | Done |
 | Speed box | Ahsan | Bottom-left of centre rounded speedometer box, big 7 segment digits "078" with a small km/h label (`hud.asm`) | Done |

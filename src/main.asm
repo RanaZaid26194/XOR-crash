@@ -1,3 +1,5 @@
+;.\tools\nasm.exe -f bin src\test_hud.asm -o build\test_hud.com
+
 [org 0x0100]
     jmp start
 
@@ -18,6 +20,8 @@ start:
     call draw_dist_score
     call draw_speed_box
     call draw_fuel_bar
+    call draw_pedals
+    call draw_indicators
     call draw_steering_wheel
 
     ; wait for key press
