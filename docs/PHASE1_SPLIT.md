@@ -56,8 +56,8 @@ Agree on this once and then each person works alone in their own files. Nothing 
 
 ### 3.1 Files and Owners
 
-- `src/main.asm` (Zaid, In Progress): entry point, mode 13h init, palette, draw order, wait for key, back to text mode.
-- `src/scene.asm` (Zaid, In Progress): draw_road_lanes, draw_traffic, draw_bonnet, draw_time_bar.
+- `src/main.asm` (Zaid, Done): entry point, mode 13h init, palette, draw order, wait for key, back to text mode.
+- `src/scene.asm` (Zaid, Done): draw_road_lanes, draw_traffic, draw_bonnet, draw_time_bar.
 - `src/hud.asm` (Ahsan, Done): draw_dist_score, draw_speed_box, draw_fuel_bar, draw_steering_wheel, draw_pedals, draw_indicators.
 - `src/gfx.asm` (Ahsan, Done): put_pixel, fill_rect.
 - `src/font.asm` (Ahsan, Done): 8x8 font table, draw_string.
