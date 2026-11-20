@@ -1,0 +1,106 @@
+# Phase 2 Task Split: Highway Driving and Collisions
+
+This document specifies the architecture, simulation mechanics, and division of work for Phase 2 of the Dr. Driving Lite (XOR Crash) project.
+
+---
+
+## 1. Overview and System Architecture
+
+Phase 2 transitions the project from a static display to a fully playable, real-time highway driving game in 16-bit real-mode VGA Mode 13h (320x200, 256 colors) on an 8086 CPU.
+
+### Core Objectives
+1. **Interactive Game Loop:** Non-blocking game loop running at ~30–60 FPS synchronized to VGA vertical retrace (`0x03DA`).
+2. **Dynamic Road Illusion:** Dashed lane dividers scroll downward proportional to `player_speed`.
+3. **Traffic Simulation:** Obstacle cars spawn in 3 lanes and advance toward the player, scaling with perspective depth.
+4. **Player Lane Controls:** Player switches between 3 lanes (Left, Center, Right) clamped at road boundaries.
+5. **Collision Detection:** Crashing into a traffic car immediately halts the player (`player_speed = 0`), reduces score by 50 points, and triggers a visual/collision state before driving resumes.
+6. **Time & Fuel Dynamics:** Time bar continuously drains; fuel drains with driving and triggers low-fuel alert.
+7. **Distance & Scoring:** Distance increments toward 1000m target; score increases with distance and decreases on crash.
+8. **End of Level:** Victory popup at 1000m; Game Over popup if time or fuel hits 0.
+
+---
+
+## 2. Work Division (Layer-Based Architecture)
+
+Following the strict layer separation established in Phase 1:
+- **Zaid** owns the **3D World Simulation & Engine Layer**: the game loop timing, dynamic road scrolling, traffic car animation and perspective scaling, player camera/lane shift, and collision detection.
+- **Ahsan** owns the **Controls, HUD Instruments & Game Rules Layer**: keyboard input handling, dynamic speedometer text/needle, distance/score updates, fuel consumption, and game over / victory banners.
+
+| Component | Owner | File(s) | Description |
+|---|---|---|---|
+| **Game Loop & Frame Sync** | Zaid | `src/main.asm` | Vsync timing (`0x03DA`), update & render pipeline, clean DOS exit. |
+| **Dynamic Road Animation** | Zaid | `src/scene.asm` | Multi-phase perspective scrolling for white lane dividers. |
+| **Traffic Car Simulation** | Zaid | `src/scene.asm` | Moving cars in 3 lanes, perspective Y-depth scaling and respawn pattern. |
+| **Player View / Lane Shift** | Zaid | `src/scene.asm` | Camera/bonnet horizontal offset for Left (0), Center (1), Right (2) lanes. |
+| **Collision Detection** | Zaid | `src/scene.asm` | Bounding-box intersection in player's lane, triggers speed=0 and penalty. |
+| **Keyboard Controls** | Ahsan | `src/input.asm` | Non-blocking `int 0x16` for Up (accel), Space (brake), Left/Right (steer). |
+| **HUD Dynamic Numbers** | Ahsan | `src/hud.asm` | Speedometer digits (`player_speed`), Distance/Score rendering. |
+| **Fuel & Time Dynamics** | Ahsan | `src/hud.asm` | Fuel bar drain, red warning color on low fuel, time decrement. |
+| **Game State & End Banners** | Ahsan | `src/hud.asm` | 1000m Victory screen and Out of Fuel/Time Game Over overlay. |
+
+---
+
+## 3. Shared State Contract (Global Data Interface)
+
+All global game state variables reside in memory accessible by both partners' modules:
+
+```nasm
+; --- Shared Game State Variables ---
+player_speed        dw 0       ; Current forward speed (0 to 120 km/h)
+player_lane         db 1       ; Current lane: 0 = Left, 1 = Center, 2 = Right
+player_x_offset     dw 0       ; Visual camera shift (-24, 0, +24) for lane view
+road_scroll_phase   dw 0       ; Scrolling phase (0 to 15) for dashed lane lines
+road_scroll_accum   dw 0       ; Sub-step accumulator driven by player_speed
+distance_m          dw 0       ; Distance traveled in meters (0 to 1000)
+player_score        dw 0       ; Current player score
+fuel_level          dw 100     ; Remaining fuel (0 to 100)
+time_remaining      dw 100     ; Remaining time (0 to 100)
+game_state          db 0       ; 0 = In Play, 1 = Victory (1000m), 2 = Game Over
+collision_flag      db 0       ; 1 = Collision impact active, 0 = Normal
+```
+
+---
+
+## 4. Zaid's Implementation Plan (4 Parts)
+
+### Part 1: Game Loop Architecture & Dynamic Road Animation
+- Add non-blocking game loop in `src/main.asm` with VGA vertical retrace sync (`in al, 0x03DA`).
+- Transform `draw_road_lanes` in `src/scene.asm` to use multi-phase perspective dash tables driven by `road_scroll_phase`.
+- Integrate speed-based accumulator so dashes scroll faster as `player_speed` increases.
+
+### Part 2: Dynamic Traffic Car Movement & Depth Scaling
+- Parameterize traffic cars with dynamic world coordinates $(X, Y)$ and lane assignments.
+- Scale traffic car widths, heights, and details as they approach the player from horizon ($Y=80$) down to screen bottom ($Y=160$).
+- Wrap cars to top when passing camera to form a continuous repeating traffic flow.
+
+### Part 3: Player Lane Switching & View Offset
+- Render road and cockpit with horizontal shift corresponding to `player_lane` (0, 1, 2).
+- Update bonnet and road center so driving in the left or right lane correctly alters the first-person perspective.
+
+### Part 4: Collision Detection & Impact Response
+- Implement `check_collision` comparing traffic car bounds with player car bonnet at $Y \approx 140..155$.
+- On hit: set `player_speed = 0`, decrement `player_score` by 50, trigger `collision_flag`.
+- Allow the player to recover and accelerate forward again after impact.
+
+---
+
+## 5. Ahsan's Implementation Plan
+
+### Part 1: Input Handler (`src/input.asm`)
+- Non-blocking polling via BIOS `int 0x16` (function `01h` / `00h`).
+- Up Arrow: accelerate `player_speed` (+5 km/h per step up to 120 km/h).
+- Spacebar: gradual braking (-8 km/h per step down to 0 km/h).
+- Left / Right Arrow: decrement/increment `player_lane` (clamped between 0 and 2).
+- Down Arrow: reverse only when `player_speed == 0`.
+
+### Part 2: HUD Numerical & Gauge Updates (`src/hud.asm`)
+- Speedometer box: convert `player_speed` to 3-digit ASCII (`000` to `120`) and draw using `font.asm`.
+- Fuel bar: reduce bar width proportionally while driving; switch bar color from green to red when `fuel_level < 25`.
+- Time bar: update length based on `time_remaining`.
+
+### Part 3: Distance, Scoring & End Condition Logic
+- Accumulate distance proportional to speed: `distance_m += (player_speed >> 4)`.
+- Increment score with distance covered; subtract 50 on collision trigger.
+- Trigger `game_state = 1` when `distance_m >= 1000`.
+- Trigger `game_state = 2` when `fuel_level == 0` or `time_remaining == 0`.
+- Display Victory / Game Over banner popups over screen center.

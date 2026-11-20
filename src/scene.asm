@@ -1,6 +1,26 @@
 ; scene.asm - world scene and cockpit frame routines (Zaid)
 
 ; ---
+; dash settings
+; the hood covers rows 152 to 175 and the dash starts at row 178, so only 176 and 177 are open
+; ---
+DASH_FIRST_ROW  equ 81          ; the dash x start values in draw_road_lanes are for this row
+%ifndef DASH_LAST_ROW
+DASH_LAST_ROW   equ 177
+%endif
+DASH_LEN        equ 2560        ; paint length out of one 4096 long period (62.5 percent)
+SCROLL_GAIN     equ 12          ; period units per speed unit per frame, 120 km/h = 1440
+
+; one depth sample: paint if (z + road slide) inside one period is under DASH_LEN
+%macro dash_sample 1
+    mov ax, [cs:si + %1]
+    add ax, [cs:road_scroll_accum]
+    and ax, 0x0FFF
+    cmp ax, DASH_LEN
+    adc cl, 0                   ; carry set means under DASH_LEN, so this slice is paint
+%endmacro
+
+; ---
 ; 0. custom palette colors, call this ONCE after setting mode 13h
 ; (changing the video mode resets the palette so it has to come after that)
 ; fills indices 0xE0 to 0xF5 (22 colors) with the curb blends and the haze gradient
@@ -120,54 +140,64 @@ road_no_step:
     cmp bx, 64000
     jb road_row_loop
 
-    ; 5. dashed white lane dividers, anti aliased
-    ; the line is 2px wide so there is always one pixel that is pure white (the core)
+    ; 5. dashed white lane dividers, anti aliased in x and in y
+    ; x side is the same maths as before: a 2px wide line, the core pixel is pure white
     ; road center is x = 160 (in pixel edges), the left line center is 160 - e with
     ; e = (240 + 5 * dy) / 18, so the line covers [u, u + 2] with u = 159 - e
     ;   u = (2622 - 5 * dy) / 18, p = floor(u), r = remainder (0 to 17)
     ; left pixels:  p = (18 - r) / 18, p + 1 = full white, p + 2 = r / 18
     ; right pixels: 319 - p, 318 - p, 317 - p with the same weights (mirror)
-    ; the two outer pixels only get drawn when they are at least ~40 percent covered
-    ; and then they are near white, so the paint never gets a gray shadow
-    ; di = left pixel address (y * 320 + p), bx = right one (y * 320 + 319 - p)
-    mov si, dash_table
-    mov ax, 80                  ; ax = current y
-    mov di, 25745               ; 80 * 320 + 145  (p = 145 at the horizon)
-    mov bx, 25774               ; 80 * 320 + 319 - 145
-    mov dx, 12                  ; r at the horizon (2622 - 145 * 18)
+    ;
+    ; y side used to be 16 hand made dash tables, now every row just asks "am i inside a dash"
+    ; the lane lines meet at row 32 (e hits 0 there) so that is the real vanishing row and
+    ; depth of a row is z = K / (y - 32). init_road_depth fills road_z_tab with 4 depths per
+    ; row (quarter row slices), road_scroll_accum slides all of them along the road and
+    ; anything under DASH_LEN inside one 4096 period is paint
+    ; the number of slices that are paint (0 to 4) scales the x coverage, so a dash end fades
+    ; in and out a quarter row at a time instead of popping a whole row
+    ; only rows DASH_FIRST_ROW to DASH_LAST_ROW get dashes, under that the hood covers them
+    ; di = left pixel address (y * 320 + p), bx = right one (y * 320 + 319 - p), si walks the table
+    mov si, road_z_tab
+    mov di, DASH_FIRST_ROW * 320 + 145      ; p = 145 at row 81
+    mov bx, DASH_FIRST_ROW * 320 + 174      ; 319 - 145
+    mov dx, 7                   ; r at row 81 (2617 - 145 * 18)
 
 lane_row_loop:
-    ; slide to the dash window that is not already behind us
-dash_skip_loop:
-    cmp al, [cs:si+1]           ; y vs end y of this window
-    jbe dash_window_found
-    add si, 2
-    jmp dash_skip_loop
+    ; count how many of the 4 slices of this row land on paint
+    xor cx, cx
+    dash_sample 0
+    dash_sample 2
+    dash_sample 4
+    dash_sample 6
+    or cl, cl
+    jz lane_next_row            ; pure gap row, nothing to draw
 
-dash_window_found:
-    cmp al, [cs:si]             ; before the start of the window = gap row
-    jb lane_next_row
+    ; outer pixels get (18 - r) / 18 of the white, scaled by cl / 4
+    mov ax, 18
+    sub ax, dx
+    mul cl                      ; al * cl, dx is not touched by the 8 bit mul
+    shr ax, 1
+    shr ax, 1
+    mov bp, ax
+    mov al, [cs:bp + cover_tab]
+    mov [es:di], al             ; left outer pixel
+    mov [es:bx], al             ; right outer pixel
 
-    ; outer pixels get (18 - r) / 18 of the white
-    mov bp, 18
-    sub bp, dx
-    add bp, cover_tab
-    mov cl, [cs:bp]
-    mov [es:di], cl             ; left outer pixel
-    mov [es:bx], cl             ; right outer pixel
+    ; the middle pixel is full white only when all 4 slices are paint
+    mov bp, cx
+    mov al, [cs:bp + mid_tab]
+    mov [es:di + 1], al
+    mov [es:bx - 1], al
 
-    ; the middle pixel is always pure white
-    mov byte [es:di+1], 0x0F
-    mov byte [es:bx-1], 0x0F
-
-    ; inner pixels get r / 18, nothing to draw if r is 0
-    mov bp, dx
-    add bp, cover_tab
-    mov cl, [cs:bp]
-    cmp cl, 0
-    je lane_next_row
-    mov [es:di+2], cl           ; left inner pixel
-    mov [es:bx-2], cl           ; right inner pixel
+    ; inner pixels get r / 18, same scaling
+    mov ax, dx
+    mul cl
+    shr ax, 1
+    shr ax, 1
+    mov bp, ax
+    mov al, [cs:bp + cover_tab]
+    mov [es:di + 2], al         ; left inner pixel
+    mov [es:bx - 2], al         ; right inner pixel
 
 lane_next_row:
     add di, 320
@@ -178,8 +208,8 @@ lane_next_row:
     dec di                      ; crossed a pixel edge, left line moves one left
     inc bx                      ; and the right line one right
 lane_no_step:
-    inc ax
-    cmp ax, 200
+    add si, 8                   ; next row of 4 depth words
+    cmp si, road_z_end
     jb lane_row_loop
 
     pop es
@@ -192,23 +222,80 @@ lane_no_step:
     pop ax
     ret
 
-; perspective dashes from horizon (y=80) down to bottom (y=199)
-; format: start_y, end_y pairs, ended by 255, 255
-dash_table:
-    db 81, 84
-    db 88, 91
-    db 95, 102
-    db 110, 120
-    db 128, 145
-    db 157, 184
-    db 193, 199
-    db 255, 255
+; ---
+; fill road_z_tab, call this ONCE at startup (needs a real div so it is not in the frame loop)
+; slice k of row y sits at y + (2k + 1) / 8, so z = K / (y + (2k + 1) / 8 - 32)
+; = 8 * K / (8 * (y - 32) + 2k + 1). 8 * K = 16000000 = 0x00F42400 and the biggest result
+; is 16000000 / 393 = 40712 so the quotient always fits in 16 bits
+; the divisor goes up by exactly 2 for every slice, also across row borders
+; ---
+init_road_depth:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+
+    mov di, road_z_tab
+    mov bx, (DASH_FIRST_ROW - 32) * 8 + 1
+    mov cx, (DASH_LAST_ROW - DASH_FIRST_ROW + 1) * 4
+ird_loop:
+    mov dx, 0x00F4
+    mov ax, 0x2400
+    div bx
+    mov [cs:di], ax
+    add di, 2
+    add bx, 2
+    loop ird_loop
+
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; slide the road by player_speed, once per frame
+; road_scroll_accum is the position inside one 4096 long dash period
+; road_scroll_phase (0 to 15) is kept as accum / 256 so the shared state stays valid
+; ---
+update_road_scroll:
+    push ax
+    push bx
+    push dx
+
+    mov ax, [cs:player_speed]
+    mov bx, SCROLL_GAIN
+    mul bx                      ; speed is at most 120 so dx is always 0
+    add ax, [cs:road_scroll_accum]
+    and ax, 0x0FFF              ; wrap at one dash period
+    mov [cs:road_scroll_accum], ax
+
+    mov al, ah                  ; accum / 256 without a multi bit shift
+    xor ah, ah
+    mov [cs:road_scroll_phase], ax
+
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; paint coverage of the middle pixel for n of 4 slices (n = 0 to 4), indexes into cover_tab
+; at 18 * n / 4 = 0, 4, 9, 13, 18
+mid_tab:
+    db 0x19, 0x1B, 0x1D, 0x1E, 0x0F
+
+; 4 depth words per row for rows DASH_FIRST_ROW to DASH_LAST_ROW, filled by init_road_depth
+road_z_tab:
+    times (DASH_LAST_ROW - DASH_FIRST_ROW + 1) * 4 dw 0
+road_z_end:
 
 ; palette index for a divider pixel that is k / 18 covered by white (k = 0 to 18)
 ; road gray is 0x19, white is 0x0F, the ones between come from the default gray ramp
-; k = 0 is never drawn so it just holds 0
+; k = 0 holds plain asphalt so drawing it is harmless
 cover_tab:
-    db 0x00, 0x19, 0x1A, 0x1A, 0x1B, 0x1B, 0x1B, 0x1C, 0x1C, 0x1D
+    db 0x19, 0x19, 0x1A, 0x1A, 0x1B, 0x1B, 0x1B, 0x1C, 0x1C, 0x1D
     db 0x1D, 0x1D, 0x1D, 0x1E, 0x1E, 0x1E, 0x1F, 0x1F, 0x0F
 
 ; curb colors, index j = j / 6 white
