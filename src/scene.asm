@@ -333,7 +333,152 @@ pal_data:
     db 52, 60, 63               ; 0xF5 row 79
 
 ; ---
-; 2. traffic obstacle cars
+; 2. dynamic traffic obstacle cars
+; ---
+; car depth z lives in the same units as the road scroll (one dash period is 4096 of them),
+; so a car sits on the road exactly like a dash does and the two never slide against each other
+;   t = 2000000 / z is the distance of the car's bottom edge under the vanishing row 32
+;   bottom row   = 32 + t
+;   lane offset  = 5 * t / 9      (same slope as the lane centers of the road)
+;   car width    = 11 * t / 36    (55 percent of a lane), height = 5 / 8 of the width
+; the road scrolls by speed * 12 per frame, traffic only by speed * 9, so the cars drive on
+; at a quarter of our speed and we reel them in. at speed 0 they stand still
+TRAFFIC_GAIN    equ 9
+TRAFFIC_Z_FAR   equ 40000       ; t = 50, a new car shows up at row 82 right where the road starts
+TRAFFIC_Z_NEAR  equ 13900       ; t = 143, bottom at row 175, the hood has eaten the car by then
+TRAFFIC_Z_SPAN  equ TRAFFIC_Z_FAR - TRAFFIC_Z_NEAR
+
+; ax = ax * n
+%macro mulc 1
+    mov bx, %1
+    mul bx
+%endmacro
+
+; ax = ax / n (the remainder is thrown away)
+%macro divc 1
+    xor dx, dx
+    mov bx, %1
+    div bx
+%endmacro
+
+; each obstacle car has:
+;   z:       distance in road units, TRAFFIC_Z_FAR (far) down to TRAFFIC_Z_NEAR (under the hood)
+;   lane:    0 = left, 1 = center, 2 = right
+;   color:   body color and its matching highlight, shade and taillight colors
+;   pat_idx: position in the repeating lane sequence
+; a z above TRAFFIC_Z_FAR means the car is still waiting behind the horizon
+traffic_car_z       dw 36000, 26500, 18000
+traffic_car_lane    db 1, 0, 2
+traffic_car_color   db 0x20, 0x28, 0x2C         ; blue, red, yellow
+traffic_car_hi      db 0x09, 0x40, 0x44         ; roof and trunk edge catching the sky
+traffic_car_sh      db 0x01, 0x04, 0x2B         ; bumper and the side that faces away from the light
+traffic_car_tl      db 0x28, 0x0C, 0x28         ; taillight lens (the red car needs a lighter one)
+traffic_car_tc      db 0x0C, 0x0F, 0x0C         ; hot core of the taillight
+traffic_car_pat     db 0, 3, 6
+traffic_draw_order  db 0, 1, 2
+
+; repeating lane sequence for traffic cars upon respawn
+traffic_pattern:
+    db 1, 0, 2, 0, 2, 1, 2, 1, 0
+TRAFFIC_PAT_LEN     equ 9
+
+; extra distance a car waits behind the horizon after a respawn, so the gaps keep changing
+traffic_gap:
+    dw 0, 2600, 900, 4200, 0, 1800, 3400, 600, 2200
+
+; working values for the car that is being drawn
+tc_car      db 0
+tc_t        dw 0
+tc_y        dw 0                ; bottom edge (first row under the car)
+tc_w        dw 0
+tc_h        dw 0
+tc_xm       dw 0                ; middle of the car
+tc_xl       dw 0                ; left edge
+tc_yt       dw 0                ; top edge
+tc_hc       dw 0                ; cabin height
+tc_y0       dw 0                ; first row of the lower body
+tc_bh       dw 0                ; lower body height (without the part the tires hang under)
+tc_th       dw 0                ; tire height
+tc_tw       dw 0                ; tire width
+tc_bump     dw 0                ; bumper height
+tc_cw       dw 0                ; cabin width
+tc_cx       dw 0                ; cabin left edge
+tc_tlw      dw 0                ; taillight size
+tc_tlh      dw 0
+tc_pw       dw 0                ; plate size
+tc_ph       dw 0
+tc_gx       dw 0                ; rear window
+tc_gy       dw 0
+tc_gw       dw 0
+tc_gh       dw 0
+tc_col      dw 0
+tc_hi       dw 0
+tc_sh       dw 0
+tc_tl       dw 0
+tc_tc       dw 0
+
+; ---
+; move every car towards us, speed * TRAFFIC_GAIN road units per frame
+; a car that went under the hood comes back behind the horizon with the next lane of the
+; pattern. the overshoot is kept, so the spacing between the cars does not jitter
+; ---
+update_traffic:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov ax, [cs:player_speed]
+    mov bx, TRAFFIC_GAIN
+    mul bx                      ; speed is at most 120 so dx stays 0
+    mov di, ax                  ; di = step of this frame
+
+    xor bx, bx                  ; car index
+update_traffic_loop:
+    mov si, bx
+    add si, si                  ; word offset into traffic_car_z
+    mov ax, [cs:traffic_car_z + si]
+    sub ax, di
+    cmp ax, TRAFFIC_Z_NEAR
+    jae traffic_z_fine
+
+    ; respawn: next entry of the lane pattern
+    mov cl, [cs:traffic_car_pat + bx]
+    inc cl
+    cmp cl, TRAFFIC_PAT_LEN
+    jb traffic_pat_fine
+    xor cl, cl
+traffic_pat_fine:
+    mov [cs:traffic_car_pat + bx], cl
+    xor ch, ch
+    push bx
+    mov bx, cx
+    mov dl, [cs:traffic_pattern + bx]
+    add bx, bx
+    mov cx, [cs:traffic_gap + bx]
+    pop bx
+    mov [cs:traffic_car_lane + bx], dl
+    add ax, TRAFFIC_Z_SPAN
+    add ax, cx
+
+traffic_z_fine:
+    mov [cs:traffic_car_z + si], ax
+    inc bx
+    cmp bx, 3
+    jb update_traffic_loop
+
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; draw all 3 traffic obstacle cars sorted back to front
 ; ---
 draw_traffic:
     push ax
@@ -345,20 +490,19 @@ draw_traffic:
     push bp
     push es
 
-    mov bp, traffic_rect_table
-traffic_loop:
-    mov ax, [cs:bp]
-    cmp ax, 0xFFFF
-    je traffic_done
-    mov bx, [cs:bp+2]
-    mov cx, [cs:bp+4]
-    mov dx, [cs:bp+6]
-    mov si, [cs:bp+8]
-    call fill_rect
-    add bp, 10
-    jmp traffic_loop
+    ; largest z first, so the near cars paint over the far ones
+    call sort_traffic_cars
 
-traffic_done:
+    xor bx, bx
+draw_traffic_order_loop:
+    mov al, [cs:traffic_draw_order + bx]
+    push bx
+    call draw_one_traffic_car
+    pop bx
+    inc bx
+    cmp bx, 3
+    jb draw_traffic_order_loop
+
     pop es
     pop bp
     pop di
@@ -369,151 +513,572 @@ traffic_done:
     pop ax
     ret
 
-; static traffic car rects (x, y, w, h, color)
-; format: 5 words per rect, ended by 0xFFFF
-; rects are painted in order (painter's algorithm), so later lines sit on top of earlier ones
-; every color is from the default vga palette (no new dac entries needed):
-;   0x00 black   0x14 dark gray   0x15 shadow gray   0x17 faint shadow   0x1B/0x1D chrome
-;   0x0F white   0x4D sky (glass reflection)   0x0C pink-white (light hot spot)
-;   red 0x28 / 0x40 highlight / 0x04 shade / 0x70 dark    amber 0x2A
-;   blue 0x20 / 0x09 highlight / 0x01 shade    yellow 0x2C / 0x44 highlight / 0x2B shade / 0x06 dark
-traffic_rect_table:
-    ; --- car 1: distant blue sedan (center lane, x=152..167, y=86..96) ---
-    dw 151, 96, 18, 1, 0x15         ; soft ground shadow (wide, dark gray)
-    dw 153, 96, 14, 1, 0x00         ; ground shadow core
-    dw 152, 94, 2, 2, 0x00          ; rear tire (left)
-    dw 166, 94, 2, 2, 0x00          ; rear tire (right)
-    dw 154, 95, 12, 1, 0x00         ; underbody gap
-    dw 152, 91, 16, 3, 0x20         ; lower body
-    dw 153, 90, 14, 1, 0x09         ; trunk lid highlight
-    dw 154, 94, 12, 1, 0x14         ; dark bumper
-    dw 154, 89, 12, 1, 0x20         ; cabin shell, row 3
-    dw 155, 88, 10, 1, 0x20         ; cabin shell, row 2
-    dw 156, 87, 8, 1, 0x20          ; cabin shell, row 1
-    dw 157, 86, 6, 1, 0x09          ; roof (lit from above)
-    dw 155, 89, 10, 1, 0x14         ; tinted rear window, row 3
-    dw 156, 88, 8, 1, 0x14          ; tinted rear window, row 2
-    dw 157, 87, 6, 1, 0x14          ; tinted rear window, row 1
-    dw 158, 87, 2, 1, 0x4D          ; sky reflection on glass, diagonal 1/3
-    dw 157, 88, 2, 1, 0x4D          ; sky reflection on glass, diagonal 2/3
-    dw 156, 89, 2, 1, 0x4D          ; sky reflection on glass, diagonal 3/3
-    dw 152, 91, 3, 2, 0x28          ; taillight (left)
-    dw 165, 91, 3, 2, 0x28          ; taillight (right)
-    dw 154, 91, 1, 1, 0x0C          ; taillight hot spot (left)
-    dw 165, 91, 1, 1, 0x0C          ; taillight hot spot (right)
-    dw 157, 91, 6, 3, 0x14          ; license plate recess
-    dw 158, 92, 4, 1, 0x0F          ; license plate
-    dw 158, 93, 4, 1, 0x1B          ; license plate, lower edge
+; sort 3 car indices in traffic_draw_order by z descending
+sort_traffic_cars:
+    mov byte [cs:traffic_draw_order + 0], 0
+    mov byte [cs:traffic_draw_order + 1], 1
+    mov byte [cs:traffic_draw_order + 2], 2
 
-    ; --- car 2: mid-range red coupe (left lane, x=100..125, y=105..123) ---
-    dw 98, 122, 30, 1, 0x15         ; soft ground shadow
-    dw 100, 122, 26, 1, 0x00        ; ground shadow core
-    dw 102, 123, 22, 1, 0x17        ; faint shadow falloff
-    dw 100, 116, 5, 6, 0x00         ; rear tire (left)
-    dw 121, 116, 5, 6, 0x00         ; rear tire (right)
-    dw 103, 117, 1, 5, 0x14         ; tire sidewall highlight (left)
-    dw 122, 117, 1, 5, 0x14         ; tire sidewall highlight (right)
-    dw 105, 120, 16, 2, 0x00        ; underbody gap
-    dw 107, 120, 2, 1, 0x1B         ; exhaust tip (left)
-    dw 117, 120, 2, 1, 0x1B         ; exhaust tip (right)
-    dw 108, 105, 10, 1, 0x40        ; roof (glossy highlight)
-    dw 106, 106, 14, 1, 0x28        ; cabin row 1
-    dw 105, 107, 16, 1, 0x28        ; cabin row 2
-    dw 104, 108, 18, 1, 0x28        ; cabin row 3
-    dw 103, 109, 20, 2, 0x28        ; cabin rows 4-5
-    dw 102, 111, 22, 1, 0x28        ; cabin base / C-pillar flare
-    dw 108, 106, 10, 1, 0x14        ; rear glass row 1
-    dw 107, 107, 12, 1, 0x14        ; rear glass row 2
-    dw 106, 108, 14, 1, 0x14        ; rear glass row 3
-    dw 105, 109, 16, 2, 0x14        ; rear glass rows 4-5
-    dw 104, 111, 18, 1, 0x14        ; rear glass base
-    dw 109, 107, 2, 1, 0x4D         ; sky reflection, diagonal 1/3
-    dw 108, 108, 2, 1, 0x4D         ; sky reflection, diagonal 2/3
-    dw 107, 109, 2, 1, 0x4D         ; sky reflection, diagonal 3/3
-    dw 110, 111, 6, 1, 0x28         ; high-mount brake light
-    dw 112, 111, 2, 1, 0x0C         ; brake light hot spot
-    dw 100, 110, 3, 2, 0x04         ; side mirror (left)
-    dw 123, 110, 3, 2, 0x04         ; side mirror (right)
-    dw 101, 112, 24, 1, 0x70        ; ducktail spoiler
-    dw 101, 113, 24, 1, 0x40        ; trunk lid highlight
-    dw 100, 114, 26, 4, 0x28        ; rear body panel
-    dw 101, 118, 24, 1, 0x04        ; lower body shade
-    dw 103, 118, 20, 1, 0x1B        ; bumper chrome edge
-    dw 103, 119, 20, 1, 0x14        ; rear bumper
-    dw 101, 114, 7, 3, 0x70         ; taillight housing (left)
-    dw 118, 114, 7, 3, 0x70         ; taillight housing (right)
-    dw 101, 115, 2, 2, 0x2A         ; amber turn signal (left)
-    dw 123, 115, 2, 2, 0x2A         ; amber turn signal (right)
-    dw 103, 115, 4, 2, 0x28         ; red brake light (left)
-    dw 119, 115, 4, 2, 0x28         ; red brake light (right)
-    dw 104, 115, 2, 1, 0x0C         ; brake light hot spot (left)
-    dw 120, 115, 2, 1, 0x0C         ; brake light hot spot (right)
-    dw 109, 114, 8, 4, 0x14         ; license plate recess
-    dw 110, 115, 6, 3, 0x0F         ; license plate
-    dw 111, 116, 1, 1, 0x14         ; plate character
-    dw 113, 116, 1, 1, 0x14         ; plate character
-    dw 115, 116, 1, 1, 0x14         ; plate character
+    mov al, [cs:traffic_draw_order + 0]
+    mov bl, [cs:traffic_draw_order + 1]
+    call compare_and_swap_cars
+    mov [cs:traffic_draw_order + 0], al
+    mov [cs:traffic_draw_order + 1], bl
 
-    ; --- car 3: foreground yellow suv (right lane, x=198..233, y=121..145) ---
-    dw 195, 144, 42, 1, 0x15        ; soft ground shadow
-    dw 198, 144, 36, 1, 0x00        ; ground shadow core
-    dw 201, 145, 30, 1, 0x17        ; faint shadow falloff
-    dw 198, 136, 6, 8, 0x00         ; rear tire (wide stance) (left)
-    dw 228, 136, 6, 8, 0x00         ; rear tire (wide stance) (right)
-    dw 201, 137, 1, 7, 0x14         ; tire sidewall highlight (left)
-    dw 230, 137, 1, 7, 0x14         ; tire sidewall highlight (right)
-    dw 204, 141, 24, 3, 0x00        ; underbody gap
-    dw 203, 121, 26, 1, 0x18        ; roof rack crossbar
-    dw 203, 121, 2, 1, 0x14         ; rack foot (left)
-    dw 227, 121, 2, 1, 0x14         ; rack foot (right)
-    dw 202, 122, 28, 1, 0x44        ; roof edge highlight
-    dw 201, 123, 30, 7, 0x2C        ; cabin / D-pillars
-    dw 201, 123, 1, 7, 0x2B         ; D-pillar shade (left)
-    dw 230, 123, 1, 7, 0x2B         ; D-pillar shade (right)
-    dw 205, 123, 22, 1, 0x14        ; rear window row 1
-    dw 204, 124, 24, 6, 0x14        ; rear window
-    dw 210, 123, 12, 1, 0x28        ; high-mount brake light
-    dw 214, 123, 4, 1, 0x0C         ; brake light hot spot
-    dw 209, 124, 3, 1, 0x4D         ; sky reflection, band A row 1
-    dw 207, 125, 3, 1, 0x4D         ; sky reflection, band A row 2
-    dw 205, 126, 3, 1, 0x4D         ; sky reflection, band A row 3
-    dw 215, 124, 1, 1, 0x4D         ; sky reflection, band B row 1
-    dw 213, 125, 1, 1, 0x4D         ; sky reflection, band B row 2
-    dw 211, 126, 1, 1, 0x4D         ; sky reflection, band B row 3
-    dw 214, 128, 8, 1, 0x00         ; rear wiper blade
-    dw 213, 129, 1, 1, 0x00         ; wiper pivot
-    dw 197, 126, 4, 3, 0x14         ; side mirror (left)
-    dw 231, 126, 4, 3, 0x14         ; side mirror (right)
-    dw 197, 126, 4, 1, 0x1B         ; mirror highlight (left)
-    dw 231, 126, 4, 1, 0x1B         ; mirror highlight (right)
-    dw 199, 130, 34, 1, 0x44        ; tailgate shoulder highlight
-    dw 198, 131, 36, 7, 0x2C        ; tailgate panel
-    dw 198, 131, 2, 7, 0x2B         ; tailgate edge shade (left)
-    dw 232, 131, 2, 7, 0x2B         ; tailgate edge shade (right)
-    dw 204, 138, 24, 1, 0x2B        ; lower tailgate shade
-    dw 211, 131, 10, 1, 0x06        ; tailgate handle
-    dw 203, 139, 26, 1, 0x1B        ; bumper chrome edge
-    dw 203, 140, 26, 1, 0x14        ; rear bumper
-    dw 205, 141, 22, 1, 0x15        ; bumper underside
-    dw 221, 142, 4, 1, 0x1D         ; exhaust tip
-    dw 221, 143, 4, 1, 0x15         ; exhaust tip shade
-    dw 199, 131, 5, 7, 0x70         ; taillight housing (left)
-    dw 228, 131, 5, 7, 0x70         ; taillight housing (right)
-    dw 200, 132, 3, 3, 0x28         ; red brake light (left)
-    dw 229, 132, 3, 3, 0x28         ; red brake light (right)
-    dw 201, 133, 1, 1, 0x0C         ; brake light hot spot (left)
-    dw 230, 133, 1, 1, 0x0C         ; brake light hot spot (right)
-    dw 200, 135, 3, 2, 0x2A         ; amber turn signal (left)
-    dw 229, 135, 3, 2, 0x2A         ; amber turn signal (right)
-    dw 209, 133, 14, 6, 0x14        ; license plate recess
-    dw 211, 134, 10, 4, 0x0F        ; license plate
-    dw 211, 137, 10, 1, 0x1B        ; license plate lower edge
-    dw 212, 135, 1, 2, 0x14         ; plate character
-    dw 214, 135, 1, 2, 0x14         ; plate character
-    dw 216, 135, 1, 2, 0x14         ; plate character
-    dw 218, 135, 1, 2, 0x14         ; plate character
+    mov al, [cs:traffic_draw_order + 1]
+    mov bl, [cs:traffic_draw_order + 2]
+    call compare_and_swap_cars
+    mov [cs:traffic_draw_order + 1], al
+    mov [cs:traffic_draw_order + 2], bl
 
-    dw 0xFFFF                   ; end marker
+    mov al, [cs:traffic_draw_order + 0]
+    mov bl, [cs:traffic_draw_order + 1]
+    call compare_and_swap_cars
+    mov [cs:traffic_draw_order + 0], al
+    mov [cs:traffic_draw_order + 1], bl
+    ret
+
+; al and bl are car indices, swaps them if the car in al is the nearer one
+compare_and_swap_cars:
+    push si
+    push di
+    push cx
+    push dx
+
+    xor ah, ah
+    mov si, ax
+    add si, si
+    mov cx, [cs:traffic_car_z + si]
+
+    xor bh, bh
+    mov di, bx
+    add di, di
+    mov dx, [cs:traffic_car_z + di]
+
+    cmp cx, dx
+    jae car_swap_done           ; first one is already the farther one
+
+    mov cl, al
+    mov al, bl
+    mov bl, cl
+
+car_swap_done:
+    pop dx
+    pop cx
+    pop di
+    pop si
+    ret
+
+; ---
+; draw one traffic car, al = car index
+; clobbers everything, draw_traffic saves what the caller needs
+; ---
+draw_one_traffic_car:
+    mov [cs:tc_car], al
+    xor ah, ah
+    mov si, ax
+    add si, si
+    mov bx, [cs:traffic_car_z + si]
+    cmp bx, TRAFFIC_Z_FAR
+    ja tc_ret                   ; still behind the horizon
+    cmp bx, TRAFFIC_Z_NEAR
+    jb tc_ret                   ; already under the hood
+
+    ; t = 2000000 / z, 2000000 = 0x001E8480 (z is at least 13900, so the quotient fits)
+    mov dx, 0x001E
+    mov ax, 0x8480
+    div bx
+    mov [cs:tc_t], ax
+
+    call tc_geometry
+    call tc_colors
+    call tc_paint_body
+    call tc_paint_cabin
+    call tc_paint_lights
+    call tc_paint_tires
+tc_ret:
+    ret
+
+; ax = max(ax, bx)
+tc_atleast:
+    cmp ax, bx
+    jge tc_atleast_done
+    mov ax, bx
+tc_atleast_done:
+    ret
+
+; one rectangle through fill_rect: ax = x, bx = y, cx = w, dx = h, si = color
+; empty or negative sizes are skipped (fill_rect would run away with a zero height)
+; keeps all registers, so the paint routines never depend on what fill_rect preserves
+tc_fill:
+    cmp cx, 1
+    jl tc_fill_done
+    cmp dx, 1
+    jl tc_fill_done
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+    push es
+    call fill_rect
+    pop es
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+tc_fill_done:
+    ret
+
+; ---
+; all the sizes of the car from t, see the top of this section
+; ---
+tc_geometry:
+    mov ax, [cs:tc_t]
+    add ax, 32
+    mov [cs:tc_y], ax
+
+    mov ax, [cs:tc_t]           ; width = 11 t / 36
+    mulc 11
+    divc 36
+    mov [cs:tc_w], ax
+
+    mulc 5                      ; height = 5 w / 8
+    divc 8
+    mov [cs:tc_h], ax
+
+    ; lane offset = 5 t / 9, center lane has none
+    mov ax, [cs:tc_t]
+    mulc 5
+    divc 9
+    mov dx, ax                  ; dx = offset
+    mov bl, [cs:tc_car]
+    xor bh, bh
+    mov al, [cs:traffic_car_lane + bx]
+    mov bx, 160
+    cmp al, 1
+    je tc_xm_done
+    jb tc_lane_left
+    add bx, dx                  ; right lane
+    jmp tc_xm_done
+tc_lane_left:
+    sub bx, dx
+tc_xm_done:
+    mov [cs:tc_xm], bx
+
+    mov ax, [cs:tc_w]
+    shr ax, 1
+    sub bx, ax
+    mov [cs:tc_xl], bx          ; left edge = middle - w / 2
+
+    mov ax, [cs:tc_y]
+    sub ax, [cs:tc_h]
+    mov [cs:tc_yt], ax
+
+    mov ax, [cs:tc_h]           ; cabin is 2 / 5 of the height
+    add ax, ax
+    divc 5
+    mov [cs:tc_hc], ax
+    add ax, [cs:tc_yt]
+    mov [cs:tc_y0], ax
+
+    mov ax, [cs:tc_h]           ; tires, at least 2 x 2
+    divc 5
+    mov bx, 2
+    call tc_atleast
+    mov [cs:tc_th], ax
+    mov ax, [cs:tc_w]
+    divc 9
+    mov bx, 2
+    call tc_atleast
+    mov [cs:tc_tw], ax
+
+    ; lower body = everything under the cabin except half a tire height (the dark strip under it)
+    mov ax, [cs:tc_h]
+    sub ax, [cs:tc_hc]          ; ax = h - hc
+    mov cx, ax
+    mov ax, [cs:tc_th]
+    shr ax, 1
+    sub cx, ax
+    mov [cs:tc_bh], cx
+
+    mov ax, [cs:tc_h]           ; bumper is a quarter of the lower body, at least 1
+    sub ax, [cs:tc_hc]
+    divc 4
+    mov bx, 1
+    call tc_atleast
+    mov [cs:tc_bump], ax
+
+    mov ax, [cs:tc_w]           ; cabin is 3 / 4 of the width, centered
+    mulc 3
+    shr ax, 1
+    shr ax, 1
+    mov [cs:tc_cw], ax
+    shr ax, 1
+    mov bx, [cs:tc_xm]
+    sub bx, ax
+    mov [cs:tc_cx], bx
+
+    mov ax, [cs:tc_w]           ; taillights
+    divc 6
+    mov bx, 2
+    call tc_atleast
+    mov [cs:tc_tlw], ax
+    mov ax, [cs:tc_h]
+    sub ax, [cs:tc_hc]
+    divc 3
+    mov bx, 1
+    call tc_atleast
+    mov [cs:tc_tlh], ax
+
+    mov ax, [cs:tc_w]           ; license plate
+    divc 5
+    mov bx, 3
+    call tc_atleast
+    mov [cs:tc_pw], ax
+    mov ax, [cs:tc_h]
+    divc 9
+    mov bx, 1
+    call tc_atleast
+    mov [cs:tc_ph], ax
+
+    ; rear window, inset by cabin_w / 8 (at least 1) on both sides
+    mov ax, [cs:tc_cw]
+    divc 8
+    mov bx, 1
+    call tc_atleast
+    mov cx, ax                  ; cx = inset
+    add ax, [cs:tc_cx]
+    mov [cs:tc_gx], ax
+    mov ax, [cs:tc_cw]
+    sub ax, cx
+    sub ax, cx
+    mov [cs:tc_gw], ax
+
+    mov ax, [cs:tc_yt]
+    mov cx, [cs:tc_hc]
+    cmp cx, 5
+    jl tc_small_glass
+    add ax, 2                   ; room for a roof frame above the glass
+    sub cx, 3
+    jmp tc_glass_set
+tc_small_glass:
+    inc ax
+    sub cx, 2
+tc_glass_set:
+    mov [cs:tc_gy], ax
+    mov [cs:tc_gh], cx
+    ret
+
+; ---
+; fetch the colors of this car
+; ---
+tc_colors:
+    mov bl, [cs:tc_car]
+    xor bh, bh
+    xor ah, ah
+    mov al, [cs:traffic_car_color + bx]
+    mov [cs:tc_col], ax
+    mov al, [cs:traffic_car_hi + bx]
+    mov [cs:tc_hi], ax
+    mov al, [cs:traffic_car_sh + bx]
+    mov [cs:tc_sh], ax
+    mov al, [cs:traffic_car_tl + bx]
+    mov [cs:tc_tl], ax
+    mov al, [cs:traffic_car_tc + bx]
+    mov [cs:tc_tc], ax
+    ret
+
+; ---
+; shadow, undercarriage, lower body with its lit edge, bumper, side shade, trunk seam, plate
+; ---
+tc_paint_body:
+    ; ground shadow, a bit wider than the car
+    mov ax, [cs:tc_xl]
+    dec ax
+    mov bx, [cs:tc_y]
+    dec bx
+    mov cx, [cs:tc_w]
+    add cx, 2
+    mov dx, 2
+    mov si, 0x15
+    call tc_fill
+
+    ; dark strip under the body, between the tires
+    mov dx, [cs:tc_th]
+    shr dx, 1
+    mov bx, [cs:tc_y]
+    sub bx, dx
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_tw]
+    mov cx, [cs:tc_w]
+    sub cx, [cs:tc_tw]
+    sub cx, [cs:tc_tw]
+    mov si, 0x00
+    call tc_fill
+
+    ; lower body
+    mov ax, [cs:tc_xl]
+    mov bx, [cs:tc_y0]
+    mov cx, [cs:tc_w]
+    mov dx, [cs:tc_bh]
+    mov si, [cs:tc_col]
+    call tc_fill
+
+    ; trunk edge catching the light
+    mov ax, [cs:tc_xl]
+    inc ax
+    mov bx, [cs:tc_y0]
+    mov cx, [cs:tc_w]
+    sub cx, 2
+    mov dx, 1
+    mov si, [cs:tc_hi]
+    call tc_fill
+
+    ; bumper
+    mov ax, [cs:tc_xl]
+    mov bx, [cs:tc_y0]
+    add bx, [cs:tc_bh]
+    sub bx, [cs:tc_bump]
+    mov cx, [cs:tc_w]
+    mov dx, [cs:tc_bump]
+    mov si, [cs:tc_sh]
+    call tc_fill
+
+    ; right side is away from the light
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    dec ax
+    mov bx, [cs:tc_y0]
+    inc bx
+    mov cx, 1
+    mov dx, [cs:tc_bh]
+    sub dx, [cs:tc_bump]
+    dec dx
+    mov si, [cs:tc_sh]
+    call tc_fill
+
+    ; trunk seam, only on cars big enough to show one
+    cmp word [cs:tc_w], 28
+    jl tc_no_seam
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_tlw]
+    add ax, 2
+    mov bx, [cs:tc_y0]
+    add bx, [cs:tc_tlh]
+    inc bx
+    mov cx, [cs:tc_w]
+    mov dx, [cs:tc_tlw]
+    add dx, 2
+    sub cx, dx
+    sub cx, dx
+    mov dx, 1
+    mov si, [cs:tc_sh]
+    call tc_fill
+tc_no_seam:
+
+    ; license plate just over the bumper
+    mov ax, [cs:tc_pw]
+    shr ax, 1
+    mov cx, [cs:tc_xm]
+    sub cx, ax
+    mov ax, cx
+    mov bx, [cs:tc_y0]
+    add bx, [cs:tc_bh]
+    sub bx, [cs:tc_bump]
+    sub bx, [cs:tc_ph]
+    mov cx, [cs:tc_pw]
+    mov dx, [cs:tc_ph]
+    mov si, 0x0F
+    call tc_fill
+    ret
+
+; ---
+; cabin: roof cap one pixel narrower on each side, the main block, a flare where it meets the
+; trunk, a shaded right side, the rear window with its sky reflections and the high brake light
+; ---
+tc_paint_cabin:
+    ; roof cap
+    mov ax, [cs:tc_cx]
+    inc ax
+    mov bx, [cs:tc_yt]
+    mov cx, [cs:tc_cw]
+    sub cx, 2
+    mov dx, 1
+    mov si, [cs:tc_hi]
+    call tc_fill
+
+    ; cabin block
+    mov ax, [cs:tc_cx]
+    mov bx, [cs:tc_yt]
+    inc bx
+    mov cx, [cs:tc_cw]
+    mov dx, [cs:tc_hc]
+    dec dx
+    mov si, [cs:tc_col]
+    call tc_fill
+
+    ; flare at the foot of the cabin, one pixel wider on both sides
+    cmp word [cs:tc_hc], 4
+    jl tc_no_flare
+    mov ax, [cs:tc_cx]
+    dec ax
+    mov bx, [cs:tc_yt]
+    add bx, [cs:tc_hc]
+    dec bx
+    mov cx, [cs:tc_cw]
+    add cx, 2
+    mov dx, 1
+    mov si, [cs:tc_col]
+    call tc_fill
+tc_no_flare:
+
+    ; shaded right side of the cabin
+    mov ax, [cs:tc_cx]
+    add ax, [cs:tc_cw]
+    dec ax
+    mov bx, [cs:tc_yt]
+    inc bx
+    mov cx, 1
+    mov dx, [cs:tc_hc]
+    sub dx, 2
+    mov si, [cs:tc_sh]
+    call tc_fill
+
+    ; rear window
+    mov ax, [cs:tc_gx]
+    mov bx, [cs:tc_gy]
+    mov cx, [cs:tc_gw]
+    mov dx, [cs:tc_gh]
+    mov si, 0x14
+    call tc_fill
+
+    ; sky reflection, top row of the glass (needs 2 rows so some glass stays dark)
+    cmp word [cs:tc_gh], 2
+    jl tc_glass_done
+    mov ax, [cs:tc_gx]
+    inc ax
+    mov bx, [cs:tc_gy]
+    mov cx, [cs:tc_gw]
+    shr cx, 1
+    mov dx, 1
+    mov si, 0x4D
+    call tc_fill
+
+    ; a second shorter streak one row lower and further right, that makes it look slanted
+    cmp word [cs:tc_gh], 3
+    jl tc_glass_done
+    mov ax, [cs:tc_gw]
+    shr ax, 1
+    add ax, [cs:tc_gx]
+    inc ax
+    mov bx, [cs:tc_gy]
+    inc bx
+    mov cx, [cs:tc_gw]
+    shr cx, 1
+    shr cx, 1
+    mov dx, 1
+    mov si, 0x4D
+    call tc_fill
+
+    ; high mounted brake light on the bottom of the glass, only on the wide cars
+    cmp word [cs:tc_gw], 14
+    jl tc_glass_done
+    mov ax, [cs:tc_xm]
+    dec ax
+    mov bx, [cs:tc_gy]
+    add bx, [cs:tc_gh]
+    dec bx
+    mov cx, 3
+    mov dx, 1
+    mov si, [cs:tc_tl]
+    call tc_fill
+tc_glass_done:
+    ret
+
+; ---
+; taillights in both corners of the trunk, lens first then a hot core on the bigger ones
+; ---
+tc_paint_lights:
+    ; left lens
+    mov ax, [cs:tc_xl]
+    inc ax
+    mov bx, [cs:tc_y0]
+    inc bx
+    mov cx, [cs:tc_tlw]
+    mov dx, [cs:tc_tlh]
+    mov si, [cs:tc_tl]
+    call tc_fill
+
+    ; right lens
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    dec ax
+    sub ax, [cs:tc_tlw]
+    mov bx, [cs:tc_y0]
+    inc bx
+    mov cx, [cs:tc_tlw]
+    mov dx, [cs:tc_tlh]
+    mov si, [cs:tc_tl]
+    call tc_fill
+
+    ; cores
+    cmp word [cs:tc_tlw], 4
+    jl tc_lights_done
+    cmp word [cs:tc_tlh], 3
+    jl tc_lights_done
+    mov ax, [cs:tc_xl]
+    add ax, 2
+    mov bx, [cs:tc_y0]
+    add bx, 2
+    mov cx, [cs:tc_tlw]
+    sub cx, 2
+    mov dx, [cs:tc_tlh]
+    sub dx, 2
+    mov si, [cs:tc_tc]
+    call tc_fill
+
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    sub ax, [cs:tc_tlw]
+    mov bx, [cs:tc_y0]
+    add bx, 2
+    mov cx, [cs:tc_tlw]
+    sub cx, 2
+    mov dx, [cs:tc_tlh]
+    sub dx, 2
+    mov si, [cs:tc_tc]
+    call tc_fill
+tc_lights_done:
+    ret
+
+; ---
+; tires go last so they sit in front of the body corners
+; ---
+tc_paint_tires:
+    mov ax, [cs:tc_xl]
+    mov bx, [cs:tc_y]
+    sub bx, [cs:tc_th]
+    mov cx, [cs:tc_tw]
+    mov dx, [cs:tc_th]
+    mov si, 0x00
+    call tc_fill
+
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    sub ax, [cs:tc_tw]
+    mov bx, [cs:tc_y]
+    sub bx, [cs:tc_th]
+    mov cx, [cs:tc_tw]
+    mov dx, [cs:tc_th]
+    mov si, 0x00
+    call tc_fill
+    ret
 
 ; ---
 ; 3. car bonnet and dashboard cowl
