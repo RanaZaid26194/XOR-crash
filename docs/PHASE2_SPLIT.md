@@ -61,26 +61,30 @@ collision_flag      db 0       ; 1 = Collision impact active, 0 = Normal
 
 ---
 
-## 4. Zaid's Implementation Plan (4 Parts)
+## 4. Zaid's Implementation Plan (4 Parts) - [ALL COMPLETED & VERIFIED]
 
-### Part 1: Game Loop Architecture & Dynamic Road Animation
-- Add non-blocking game loop in `src/main.asm` with VGA vertical retrace sync (`in al, 0x03DA`).
-- Transform `draw_road_lanes` in `src/scene.asm` to use multi-phase perspective dash tables driven by `road_scroll_phase`.
-- Integrate speed-based accumulator so dashes scroll faster as `player_speed` increases.
+### Part 1: Game Loop Architecture & Dynamic Road Animation - [x] COMPLETE
+- [x] Add non-blocking game loop in `src/main.asm` with VGA vertical retrace sync (`in al, 0x03DA`).
+- [x] Transform `draw_road_lanes` in `src/scene.asm` to use multi-phase perspective dash tables driven by `road_scroll_phase`.
+- [x] Integrate speed-based accumulator so dashes scroll faster as `player_speed` increases.
 
-### Part 2: Dynamic Traffic Car Movement & Depth Scaling
-- Parameterize traffic cars with dynamic world coordinates $(X, Y)$ and lane assignments.
-- Scale traffic car widths, heights, and details as they approach the player from horizon ($Y=80$) down to screen bottom ($Y=160$).
-- Wrap cars to top when passing camera to form a continuous repeating traffic flow.
+### Part 2: Dynamic Traffic Car Movement & Depth Scaling - [x] COMPLETE
+- [x] Parameterize traffic cars with dynamic world coordinates $(X, Y)$ and lane assignments.
+- [x] Scale traffic car widths, heights, and details as they approach the player from horizon ($Y=80$) down to screen bottom ($Y=160$).
+- [x] Wrap cars to top when passing camera to form a continuous repeating traffic flow.
 
-### Part 3: Player Lane Switching & View Offset
-- Render road and cockpit with horizontal shift corresponding to `player_lane` (0, 1, 2).
-- Update bonnet and road center so driving in the left or right lane correctly alters the first-person perspective.
+### Part 3: Player Lane Switching & View Offset - [x] COMPLETE
+- [x] Render road and cockpit with horizontal shift corresponding to `player_lane` (0, 1, 2).
+- [x] Update bonnet and road center so driving in the left or right lane correctly alters the first-person perspective.
+- [x] Damped spring camera gliding and subtle road yaw during lane transitions.
 
-### Part 4: Collision Detection & Impact Response
-- Implement `check_collision` comparing traffic car bounds with player car bonnet at $Y \approx 140..155$.
-- On hit: set `player_speed = 0`, decrement `player_score` by 50, trigger `collision_flag`.
-- Allow the player to recover and accelerate forward again after impact.
+### Part 4: Collision Detection & Impact Response - [x] COMPLETE
+- [x] Implement `check_collision` comparing traffic car bounds with player car bonnet at $Y \approx 140..175$ ($Z \in [13900..16667]$).
+- [x] On hit: set `player_speed = 0`, decrement `player_score` by 50 (clamped at 0), trigger `collision_flag = 1`.
+- [x] Lateral camera position check (`cam_pos` vs `lane_x_tab`) preventing lane-switch teleportation exploits.
+- [x] Crash visual feedback: viewport shudder, bonnet tremor, and animated red border frame flash (`draw_crash_flash`).
+- [x] Crash car stay (8 frames) followed by safe respawn behind horizon into non-colliding lane.
+- [x] Allow player to recover and resume driving once collision cooldown expires.
 
 ---
 
