@@ -1669,6 +1669,8 @@ tc_paint_tires:
 ;   0xF6 to 0xFD is an orange ramp from dark to light (call them l0 to l7)
 ;   0xFE and 0xFF are pale bluish glass tints for the sky reflections on the dash
 ; the dashboard grays come from the default vga ramp (0x11 to 0x1F), nothing new needed
+HOOD_HW0        equ 22          ; half width of the hood at row 152 (nose is 44px wide)
+
 draw_bonnet:
     push ax
     push bx
@@ -1699,13 +1701,14 @@ bonnet_pal_loop:
     loop bonnet_pal_loop
 
     ; 1. hood: rows 152 to 175, centered on x = 160
-    ; half width hw = 65 + 2 * dy, so the edges flare outwards like the road does
+    ; half width hw = HOOD_HW0 + 2 * dy, so the nose is 44px wide (about 2/3 of a lane
+    ; at that row) and the base is 136px wide, edges still flare at the road rate
     ; every row is painted as a stack of bands, outer edge first on the left side and then
     ; mirrored on the right. going from the outer edge towards the middle:
-    ;   1px contour, 2px dark roll off, 4px roll off, the flat body, a 1px groove,
+    ;   1px contour, 2px dark roll off, 3px roll off, the flat body, a 1px groove,
     ;   a 1px lit rim, then the raised center dome and the crease at x = 159 / 160
-    ; the dome half width c1 = 14 + dy / 2 so it flares at the same rate as the hood
-    ; body length = hw minus c1 minus 8, that makes every row add up to exactly hw per side
+    ; the dome half width c1 = 6 + dy / 2 so it flares slower than the hood body
+    ; body length = hw minus c1 minus 7, that makes every row add up to exactly hw per side
     ; hood_shade_tab nudges the whole ramp up or down per row (bright at the nose, dark at the base)
     xor bp, bp                  ; bp = dy, 0 to 23
 
@@ -1719,19 +1722,19 @@ bonnet_row_loop:
 
     mov bx, bp
     shl bx, 1
-    add bx, 65                  ; bx = hw
+    add bx, HOOD_HW0            ; bx = hw
     add di, 160
     add di, [cs:bonnet_dx]
     sub di, bx                  ; di = left end of the hood on this row
 
     mov ax, bp
     shr ax, 1
-    add ax, 14
+    add ax, 6
     mov si, ax                  ; si = c1
 
     mov dx, bx
     sub dx, si
-    sub dx, 8                   ; dx = length of the flat body
+    sub dx, 7                   ; dx = length of the flat body
 
     mov bx, bp
     add bx, hood_shade_tab
@@ -1745,7 +1748,7 @@ bonnet_row_loop:
     mov al, bl
     add al, 1
     rep stosb
-    mov cx, 4
+    mov cx, 3
     mov al, bl
     add al, 2
     rep stosb
@@ -1786,7 +1789,7 @@ bonnet_row_loop:
     mov al, bl
     add al, 3
     rep stosb
-    mov cx, 4
+    mov cx, 3
     mov al, bl
     add al, 2
     rep stosb
@@ -1901,44 +1904,42 @@ bonnet_pal:
 ; painted in order so later lines sit on top of earlier ones
 bonnet_rect_table:
     ; --- hood nose ---
-    dw 95, 152, 130, 1, 0xF6        ; front lip, dark line against the road
-    dw 100, 153, 120, 1, 0xFC       ; leading edge catching the sky
+    dw 138, 152, 44, 1, 0xF6        ; front lip, same width as the nose row
+    dw 141, 153, 38, 1, 0xFC        ; leading edge catching the sky
 
     ; --- hood vents on the dome, left then right ---
-    dw 147, 160, 9, 5, 0x00         ; recess
-    dw 148, 161, 7, 1, 0xF8         ; slat
-    dw 148, 163, 7, 1, 0xF8         ; slat
-    dw 147, 165, 9, 1, 0xFB         ; lower lip lit from above
-    dw 164, 160, 9, 5, 0x00
-    dw 165, 161, 7, 1, 0xF8
-    dw 165, 163, 7, 1, 0xF8
-    dw 164, 165, 9, 1, 0xFB
+    dw 153, 159, 5, 4, 0x00         ; recess
+    dw 154, 160, 3, 1, 0xF8         ; slat
+    dw 154, 162, 3, 1, 0xF8         ; slat
+    dw 153, 163, 5, 1, 0xFB         ; lower lip lit from above
+    dw 162, 159, 5, 4, 0x00
+    dw 163, 160, 3, 1, 0xF8
+    dw 163, 162, 3, 1, 0xF8
+    dw 162, 163, 5, 1, 0xFB
 
     ; --- sky reflection on the hood, runs parallel to the hood edge (2px per row) ---
-    dw 122, 155, 6, 1, 0xFC         ; wide streak
-    dw 120, 156, 6, 1, 0xFC
-    dw 118, 157, 6, 1, 0xFC
-    dw 116, 158, 6, 1, 0xFC
-    dw 114, 159, 6, 1, 0xFC
-    dw 112, 160, 6, 1, 0xFC
-    dw 110, 161, 6, 1, 0xFC
-    dw 130, 155, 2, 1, 0xFD         ; thin hot streak next to it
-    dw 128, 156, 2, 1, 0xFD
-    dw 126, 157, 2, 1, 0xFD
-    dw 124, 158, 2, 1, 0xFD
-    dw 122, 159, 2, 1, 0xFD
-    dw 205, 156, 3, 1, 0xFC         ; small one on the right
-    dw 207, 157, 3, 1, 0xFC
-    dw 209, 158, 3, 1, 0xFC
-    dw 211, 159, 3, 1, 0xFC
+    dw 141, 155, 4, 1, 0xFC         ; wide streak
+    dw 139, 156, 4, 1, 0xFC
+    dw 137, 157, 4, 1, 0xFC
+    dw 135, 158, 4, 1, 0xFC
+    dw 133, 159, 4, 1, 0xFC
+    dw 131, 160, 4, 1, 0xFC
+    dw 146, 155, 2, 1, 0xFD         ; thin hot streak next to it
+    dw 144, 156, 2, 1, 0xFD
+    dw 142, 157, 2, 1, 0xFD
+    dw 140, 158, 2, 1, 0xFD
+    dw 176, 156, 2, 1, 0xFC         ; small one on the right
+    dw 178, 157, 2, 1, 0xFC
+    dw 180, 158, 2, 1, 0xFC
+    dw 182, 159, 2, 1, 0xFC
 
     ; --- windshield base: wipers parked on the hood and the rubber seal ---
-    dw 90, 172, 41, 1, 0x00         ; left wiper blade, parked flat
-    dw 86, 171, 3, 3, 0x18          ; left pivot
-    dw 189, 172, 41, 1, 0x00        ; right wiper blade, mirror image
-    dw 231, 171, 3, 3, 0x18         ; right pivot
-    dw 51, 174, 218, 1, 0x14        ; rubber seal
-    dw 49, 175, 222, 1, 0x00        ; seal shadow, last hood row
+    dw 109, 172, 32, 1, 0x00        ; left wiper blade, parked flat
+    dw 106, 171, 3, 3, 0x18         ; left pivot
+    dw 179, 172, 32, 1, 0x00        ; right wiper blade, mirror image
+    dw 211, 171, 3, 3, 0x18         ; right pivot
+    dw 94, 174, 132, 1, 0x14        ; rubber seal, same width as hood row 174
+    dw 92, 175, 136, 1, 0x00        ; seal shadow, last hood row
 
     ; --- cowl top trim and the dark groove under it ---
     dw 8, 176, 304, 1, 0x19         ; chrome strip
