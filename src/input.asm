@@ -14,11 +14,19 @@ reverse_flag    db 0
 pedal_acc       db 0
 pedal_brk       db 0
 
+; how far each pedal is pushed in right now, 0 (up) to PED_DEPTH (all the way down)
+; it glides there a bit every frame (ped_animate), hud.asm draws the pedals from these
+; PED_DEPTH is how deep a pedal goes in pixels, bigger = deeper (4 to 6 looks right)
+PED_DEPTH       equ 5
+pedal_acc_pos   db 0
+pedal_brk_pos   db 0
+
 ; ---
 ; scan_pedals: once per frame, updates pedal_acc and pedal_brk
 ; the port always holds the last key event, so a state only changes when its own
 ; make or break code is the last thing that happened
 ; nothing is shown as pressed once the round is over
+; then ped_animate moves the pedals one step towards their state
 ; ---
 scan_pedals:
     push ax
@@ -52,7 +60,61 @@ scp_clear:
     mov byte [pedal_brk], 0
 
 scp_done:
+    call ped_animate
     pop ax
+    ret
+
+; ---
+; ped_animate: once per frame, moves pedal_acc_pos and pedal_brk_pos one step
+; towards PED_DEPTH (key held) or 0 (key released)
+; ---
+ped_animate:
+    push ax
+    push cx
+    push di
+
+    xor al, al                  ; target for the accelerator
+    cmp byte [pedal_acc], 0
+    je pa_acc
+    mov al, PED_DEPTH
+pa_acc:
+    mov di, pedal_acc_pos
+    call ped_ease
+
+    xor al, al                  ; target for the brake
+    cmp byte [pedal_brk], 0
+    je pa_brk
+    mov al, PED_DEPTH
+pa_brk:
+    mov di, pedal_brk_pos
+    call ped_ease
+
+    pop di
+    pop cx
+    pop ax
+    ret
+
+; ---
+; ped_ease: AL = target, DI = the position byte to move
+; pressing goes down fast and slows near the bottom (half of what is left, rounded up),
+; releasing comes back up one pixel a frame, so it looks like the pedal springs back
+; ---
+ped_ease:
+    mov ah, [di]
+    cmp ah, al
+    je pe_done
+    jb pe_press
+    dec ah                      ; releasing, one pixel up
+    jmp pe_store
+pe_press:
+    mov cl, al
+    sub cl, ah                  ; what is left to go
+    inc cl
+    shr cl, 1                   ; half of it, rounded up (at least 1)
+    add ah, cl
+pe_store:
+    mov [di], ah
+pe_done:
     ret
 
 ; ---

@@ -22,8 +22,7 @@ draw_string:
     add di, bx
     add di, ax              ; di = y * 320 + x
 
-    mov ax, 0xA000
-    mov es, ax
+    mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
 
 ds_next:
     lodsb

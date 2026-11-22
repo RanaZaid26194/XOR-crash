@@ -309,13 +309,16 @@ whl_arc_no:
 ; the big one on the right, the brake is the smaller one next to it
 ; they float 6 px above the bottom edge now (pd_y + pd_h = 194), so the
 ; bottom corners are rounded and outlined like the top ones
-; a pressed pedal (pd_down = 1) sits 3 px lower and gets a coloured strip on top
+; a pressed pedal slides down into its slot, up to PED_DEPTH (input.asm) px, and a dark
+; gap opens where it was, so it looks like it goes deeper. the colours do not change
+; pedal_acc_pos and pedal_brk_pos (input.asm) glide from 0 to PED_DEPTH and back
+; a little each frame, so the press and the release are smooth
 ; ---
 draw_pedals:
-    ; brake first, small and on the far left (red strip when pressed)
-    mov al, [pedal_brk]
-    mov [pd_down], al
-    mov word [pd_lit], 0x0C
+    ; brake first, small and on the far left
+    mov al, [pedal_brk_pos]
+    xor ah, ah
+    mov [pd_press], ax
     mov word [pd_x], 9
     mov word [pd_y], 164
     mov word [pd_w], 18
@@ -323,10 +326,10 @@ draw_pedals:
     mov word [pd_pitch], 5
     call draw_pedal
 
-    ; accelerator, taller and wider (green strip when pressed)
-    mov al, [pedal_acc]
-    mov [pd_down], al
-    mov word [pd_lit], 0x0A
+    ; accelerator, taller and wider
+    mov al, [pedal_acc_pos]
+    xor ah, ah
+    mov [pd_press], ax
     mov word [pd_x], 30
     mov word [pd_y], 146
     mov word [pd_w], 22
@@ -343,9 +346,20 @@ draw_pedals:
 draw_pedal:
     pusha
 
-    cmp byte [pd_down], 0
+    cmp word [pd_press], 0
     je pd_up1
-    add word [pd_y], 3          ; pressed, the pedal goes down a bit
+    mov ax, [pd_x]              ; dark gap where the pedal was, drawn first so the pedal covers its end
+    add ax, 2
+    mov bx, [pd_y]
+    inc bx
+    mov cx, [pd_w]
+    sub cx, 4
+    mov dx, [pd_press]
+    inc dx
+    xor si, si
+    call fill_rect
+    mov ax, [pd_press]
+    add [pd_y], ax              ; the pedal goes down by how far it is pressed
 pd_up1:
 
     ; outline and body are rounded rects, everything else plain rects
@@ -386,19 +400,8 @@ pd_rib:
     jmp pd_rib
 pd_rib_done:
 
-    cmp byte [pd_down], 0
-    je pd_up2
-    mov ax, [pd_x]              ; coloured strip across the top, shows it is pressed
-    add ax, 3
-    mov bx, [pd_y]
-    add bx, 2
-    mov cx, [pd_w]
-    sub cx, 6
-    mov dx, 2
-    mov si, [pd_lit]
-    call fill_rect
-    sub word [pd_y], 3          ; back to the normal spot
-pd_up2:
+    mov ax, [pd_press]
+    sub [pd_y], ax              ; back to the normal spot
 
     popa
     ret
@@ -1350,8 +1353,7 @@ pd_y     dw 0
 pd_w     dw 0
 pd_h     dw 0
 pd_pitch dw 4
-pd_down  db 0           ; 1 = the pedal being drawn is pressed
-pd_lit   dw 0x0A        ; colour of the pressed strip
+pd_press dw 0           ; how many px the pedal being drawn is pushed in (0 to PED_DEPTH)
 ped_fn   dw 0
 
 ; indicator scratch

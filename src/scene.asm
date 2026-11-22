@@ -62,9 +62,8 @@ draw_road_lanes:
     push bp
     push es
 
-    ; es points to vga video memory
-    mov ax, 0xA000
-    mov es, ax
+    ; es points to the back buffer
+    mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
     cld
 
     call build_lane_shift       ; per row camera shift for this frame
@@ -981,8 +980,7 @@ draw_crash_flash:
     shr bx, 1                           ; bx = thickness
     jz dcf_done
 
-    mov ax, 0xA000
-    mov es, ax
+    mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
     cld
 
     ; top bar, bx rows of full width
@@ -1681,8 +1679,7 @@ draw_bonnet:
     push bp
     push es
 
-    mov ax, 0xA000
-    mov es, ax
+    mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
     cld
 
     call draw_crash_flash       ; red frame while a crash is cooling down, under the hood
@@ -1841,8 +1838,7 @@ bonnet_rect_done:
 
     ; 4. defroster slats, thin light lines every 4px on top of the black recesses
     ; fill_rect might leave es somewhere else so set it again to be safe
-    mov ax, 0xA000
-    mov es, ax
+    mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
     cld
     mov al, 0x17
     mov di, 184 * 320 + 26      ; left grille, first slat

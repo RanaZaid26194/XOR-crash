@@ -18,6 +18,8 @@ game_state          db 0        ; 0 = driving, 1 = victory, 2 = game over
 collision_flag      db 0        ; 1 = collision active
 
 start:
+    call init_backbuffer        ; hidden frame buffer, see gfx.asm
+
     ; switch video to 320x200 vga mode 13h
     mov ax, 0x0013
     int 0x10
@@ -27,14 +29,11 @@ start:
     call init_road_depth        ; one time depth table for the lane dashes
 
 game_loop:
-    ; 1. synchronize with vga vertical retrace to prevent flicker and cap frame rate
-    call wait_vsync
-
-    ; 2. non-blocking keyboard input
+    ; 1. non-blocking keyboard input
     call poll_keyboard
     jc game_exit                ; carry set means esc was pressed
 
-    ; 3. update 3d world simulation
+    ; 2. update 3d world simulation
     call update_road_scroll
     call update_traffic
     call update_player_lane
@@ -42,7 +41,7 @@ game_loop:
     call update_hud_state       ; fuel and time drain
     call update_fuel_pickup     ; fuel can on the road, refills the tank
 
-    ; 4. render frame (world first, then hud on top)
+    ; 3. render frame into the back buffer (world first, then hud on top)
     call draw_road_lanes
     call draw_fuel_pickup       ; before the cars so they cover it, the hood covers its bottom
     call draw_traffic
@@ -57,6 +56,10 @@ game_loop:
     call draw_steering_wheel
     call draw_banner            ; end of round box, on top of everything
     call draw_fuel_flash        ; FULL text after a pickup, last so nothing covers it
+
+    ; 4. show the finished frame: waits for the vertical retrace, then copies the buffer
+    ; to the screen in one go, so the screen never shows a half drawn frame
+    call present
 
     jmp game_loop
 
