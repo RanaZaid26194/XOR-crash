@@ -37,6 +37,7 @@ game_loop:
     ; 3. update 3d world simulation
     call update_road_scroll
     call update_traffic
+    call update_player_lane
 
     ; 4. render frame (world first, then hud on top)
     call draw_road_lanes

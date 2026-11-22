@@ -67,6 +67,8 @@ draw_road_lanes:
     mov es, ax
     cld
 
+    call build_lane_shift       ; per row camera shift for this frame
+
     ; 1. sky: rows 0 to 67 in plain sky blue (color 0x4D)
     xor di, di
     mov ax, 0x4D4D
@@ -89,66 +91,125 @@ haze_row_loop:
     mov cx, 19200               ; 120 * 320 / 2 words
     rep stosw
 
-    ; 4. road trapezoid with smooth curbs
-    ; exact left edge of the road is x = 120 - 5 * dy / 6, so in sixths of a pixel
-    ; that is (720 - 5 * dy) / 6. q = whole pixel part, dx = leftover sixths (0 to 5)
-    ; the curb is a 1px white line covering [edge, edge + 1], so
-    ;   pixel q     = (6 - dx) / 6 white on top of grass
-    ;   pixel q + 1 = dx / 6 white on top of asphalt
-    ; right side is the mirror image: 319 - q and 318 - q
+    ; 4. road trapezoid with smooth curbs, seen from the lane the player is in
+    ; unshifted: the left edge of the road is x = 120 - 5 * dy / 6, in sixths of a pixel that is
+    ; (720 - 5 * dy) / 6, q0 = whole pixels, d0 = leftover sixths (0 to 5), the curb is a 1px
+    ; white line covering [edge, edge + 1]
+    ; a lane change moves the camera sideways, and that moves a row by an amount that grows with
+    ; its distance under the vanishing row (t = y - 32), not by one flat number: far rows stay
+    ; where they are, near rows move a lot. build_lane_shift tabulates that per row as
+    ; sq whole pixels and sr eighteenths (third_tab turns sr into sd sixths), so every row is
+    ;   left curb  = q0 + sq (+ sd / 6 + d0 / 6)
+    ;   right curb = 319 - q0 + sq (+ (sd - d0) / 6)       (the mirror image, moved the same way)
+    ; the road can now run off both sides of the screen, so the asphalt span and each curb pixel
+    ; are clipped, otherwise a rep stosb would wrap into the neighbouring rows
     mov bx, 25600               ; bx = y * 320, starts at row 80
-    mov si, 120                 ; si = q at the horizon
-    xor dx, dx                  ; dx = leftover sixths at the horizon
+    mov si, 120                 ; si = q0 at the horizon
+    xor dx, dx                  ; dx = d0
+    mov di, lane_tab            ; di walks the shift table, 4 bytes per row
 
 road_row_loop:
-    ; asphalt from q + 1 up to 318 - q (the two curb pixels get redrawn after)
+    ; left curb: qL and dL
+    mov bp, [cs:di + 2]         ; sr, 0 to 17
+    mov al, [cs:bp + third_tab]
+    xor ah, ah
+    mov cx, ax                  ; cx = sd, 0 to 5
+    mov ax, si
+    add ax, [cs:di]             ; qL = q0 + sq
+    mov bp, dx
+    add bp, cx                  ; dL = d0 + sd
+    cmp bp, 6
+    jb road_l_ok
+    sub bp, 6
+    inc ax
+road_l_ok:
+    mov [cs:rd_ql], ax
+    mov [cs:rd_dl], bp
+
+    ; right curb: P is the pixel that holds the white over asphalt, f the sixths in it
+    mov ax, 319
+    sub ax, si
+    add ax, [cs:di]             ; 319 - q0 + sq
+    sub cx, dx                  ; f = sd - d0, -5 to 5
+    jge road_r_ok
+    add cx, 6
+    dec ax
+road_r_ok:
+    mov [cs:rd_pr], ax
+    mov [cs:rd_fr], cx
+
+    ; asphalt from qL + 1 to P, clipped to the screen
+    mov ax, [cs:rd_ql]
+    inc ax
+    jge road_xs_ok
+    xor ax, ax
+road_xs_ok:
+    mov cx, [cs:rd_pr]
+    cmp cx, 319
+    jle road_xe_ok
+    mov cx, 319
+road_xe_ok:
+    sub cx, ax
+    jl road_no_fill             ; nothing of the road on this row is on screen
+    inc cx
+    push di
     mov di, bx
-    add di, si
-    inc di
-    mov cx, 318
-    sub cx, si
-    sub cx, si                  ; cx = 318 - 2q pixels
+    add di, ax
     mov al, 0x19
-    rep stosb                   ; di ends up on pixel 319 - q, the right outer curb
+    rep stosb
+    pop di
+road_no_fill:
 
-    ; outer curb pixels, white fading into grass
-    mov bp, wg_tab
-    add bp, 6
-    sub bp, dx
-    mov al, [cs:bp]
-    mov [es:di], al             ; right outer
-    mov di, bx
-    add di, si
-    mov [es:di], al             ; left outer
-
-    ; inner curb pixels, white fading into asphalt
-    mov bp, wk_tab
-    add bp, dx
-    mov al, [cs:bp]
-    mov [es:di+1], al           ; left inner
-    mov di, bx
-    add di, 318
-    sub di, si
-    mov [es:di], al             ; right inner
+    ; outer left: white fading into grass
+    mov bp, 6
+    sub bp, [cs:rd_dl]
+    mov cl, [cs:bp + wg_tab]
+    mov ax, [cs:rd_ql]
+    call road_put
+    ; inner left: white fading into asphalt
+    mov bp, [cs:rd_dl]
+    mov cl, [cs:bp + wk_tab]
+    mov ax, [cs:rd_ql]
+    inc ax
+    call road_put
+    ; inner right
+    mov bp, 6
+    sub bp, [cs:rd_fr]
+    mov cl, [cs:bp + wk_tab]
+    mov ax, [cs:rd_pr]
+    call road_put
+    ; outer right
+    mov bp, [cs:rd_fr]
+    mov cl, [cs:bp + wg_tab]
+    mov ax, [cs:rd_pr]
+    inc ax
+    call road_put
 
     add bx, 320
+    add di, 4
     sub dx, 5                   ; edge moves 5/6 pixel outward every row
     jge road_no_step
     add dx, 6
     dec si                      ; crossed a pixel edge
 road_no_step:
     cmp bx, 64000
-    jb road_row_loop
+    jae road_rows_done
+    jmp road_row_loop
+road_rows_done:
 
     ; 5. dashed white lane dividers, anti aliased in x and in y
-    ; x side is the same maths as before: a 2px wide line, the core pixel is pure white
+    ; x side: a 2px wide line, the core pixel is pure white
     ; road center is x = 160 (in pixel edges), the left line center is 160 - e with
     ; e = (240 + 5 * dy) / 18, so the line covers [u, u + 2] with u = 159 - e
-    ;   u = (2622 - 5 * dy) / 18, p = floor(u), r = remainder (0 to 17)
-    ; left pixels:  p = (18 - r) / 18, p + 1 = full white, p + 2 = r / 18
-    ; right pixels: 319 - p, 318 - p, 317 - p with the same weights (mirror)
+    ;   u = (2622 - 5 * dy) / 18, p0 = floor(u), r0 = remainder (0 to 17)
+    ; a line starting at pixel x with remainder r paints x: (18 - r) / 18, x + 1: white, x + 2: r / 18
+    ; the camera shift of the row is sq whole pixels and sr eighteenths (same table as the curbs)
+    ;   left line  starts at p0 + sq, remainder r0 + sr
+    ;   right line starts at 318 - p0 + sq, remainder sr - r0 (mirrored first, then moved)
+    ; when the remainder runs out of 0 to 17 the start pixel steps by one, see below
+    ; the dividers stay between x = 25 and 296 on the rows we draw, so they need no clipping
     ;
-    ; y side used to be 16 hand made dash tables, now every row just asks "am i inside a dash"
+    ; y side: every row asks "am i inside a dash"
     ; the lane lines meet at row 32 (e hits 0 there) so that is the real vanishing row and
     ; depth of a row is z = K / (y - 32). init_road_depth fills road_z_tab with 4 depths per
     ; row (quarter row slices), road_scroll_accum slides all of them along the road and
@@ -156,11 +217,11 @@ road_no_step:
     ; the number of slices that are paint (0 to 4) scales the x coverage, so a dash end fades
     ; in and out a quarter row at a time instead of popping a whole row
     ; only rows DASH_FIRST_ROW to DASH_LAST_ROW get dashes, under that the hood covers them
-    ; di = left pixel address (y * 320 + p), bx = right one (y * 320 + 319 - p), si walks the table
     mov si, road_z_tab
-    mov di, DASH_FIRST_ROW * 320 + 145      ; p = 145 at row 81
-    mov bx, DASH_FIRST_ROW * 320 + 174      ; 319 - 145
-    mov dx, 7                   ; r at row 81 (2617 - 145 * 18)
+    mov word [cs:dv_base], DASH_FIRST_ROW * 320
+    mov word [cs:dv_p0], 145                ; p0 at row 81
+    mov word [cs:dv_tab], lane_tab + (DASH_FIRST_ROW - 80) * 4
+    mov dx, 7                   ; r0 at row 81 (2617 - 145 * 18)
 
 lane_row_loop:
     ; count how many of the 4 slices of this row land on paint
@@ -172,45 +233,49 @@ lane_row_loop:
     or cl, cl
     jz lane_next_row            ; pure gap row, nothing to draw
 
-    ; outer pixels get (18 - r) / 18 of the white, scaled by cl / 4
-    mov ax, 18
-    sub ax, dx
-    mul cl                      ; al * cl, dx is not touched by the 8 bit mul
-    shr ax, 1
-    shr ax, 1
-    mov bp, ax
-    mov al, [cs:bp + cover_tab]
-    mov [es:di], al             ; left outer pixel
-    mov [es:bx], al             ; right outer pixel
+    ; left line
+    mov bx, [cs:dv_tab]
+    mov ax, [cs:dv_p0]
+    add ax, [cs:bx]
+    mov bp, [cs:bx + 2]
+    add bp, dx                  ; r0 + sr, 0 to 34
+    cmp bp, 18
+    jb dash_l_ok
+    sub bp, 18
+    inc ax
+dash_l_ok:
+    mov di, [cs:dv_base]
+    add di, ax
+    call dash_line
 
-    ; the middle pixel is full white only when all 4 slices are paint
-    mov bp, cx
-    mov al, [cs:bp + mid_tab]
-    mov [es:di + 1], al
-    mov [es:bx - 1], al
-
-    ; inner pixels get r / 18, same scaling
-    mov ax, dx
-    mul cl
-    shr ax, 1
-    shr ax, 1
-    mov bp, ax
-    mov al, [cs:bp + cover_tab]
-    mov [es:di + 2], al         ; left inner pixel
-    mov [es:bx - 2], al         ; right inner pixel
+    ; right line
+    mov bx, [cs:dv_tab]
+    mov ax, 318
+    sub ax, [cs:dv_p0]
+    add ax, [cs:bx]
+    mov bp, [cs:bx + 2]
+    sub bp, dx                  ; sr - r0, -17 to 17
+    jge dash_r_ok
+    add bp, 18
+    dec ax
+dash_r_ok:
+    mov di, [cs:dv_base]
+    add di, ax
+    call dash_line
 
 lane_next_row:
-    add di, 320
-    add bx, 320
+    add word [cs:dv_base], 320
+    add word [cs:dv_tab], 4
     sub dx, 5                   ; line drifts 5/18 pixel outward every row
     jge lane_no_step
     add dx, 18
-    dec di                      ; crossed a pixel edge, left line moves one left
-    inc bx                      ; and the right line one right
+    dec word [cs:dv_p0]         ; crossed a pixel edge, the line moves one left
 lane_no_step:
     add si, 8                   ; next row of 4 depth words
     cmp si, road_z_end
-    jb lane_row_loop
+    jae lane_rows_done
+    jmp lane_row_loop
+lane_rows_done:
 
     pop es
     pop bp
@@ -418,6 +483,226 @@ tc_tl       dw 0
 tc_tc       dw 0
 
 ; ---
+; one pixel of the road, clipped: ax = x (can be negative), cl = color, bx = row start
+; the unsigned compare also catches x < 0
+; ---
+road_put:
+    cmp ax, 320
+    jae road_put_done
+    push bx
+    add bx, ax
+    mov [es:bx], cl
+    pop bx
+road_put_done:
+    ret
+
+; ---
+; three pixels of a divider line: di = lowest pixel, bp = remainder r (0 to 17), cl = slices
+; that are paint (1 to 4). pixels get (18 - r) / 18, full and r / 18 of the white, scaled by cl / 4
+; keeps si, dx and cx, clobbers ax, bx, bp
+; ---
+dash_line:
+    mov ax, 18
+    sub ax, bp
+    mul cl
+    shr ax, 1
+    shr ax, 1
+    mov bx, ax
+    mov al, [cs:bx + cover_tab]
+    mov [es:di], al
+
+    xor bh, bh
+    mov bl, cl
+    mov al, [cs:bx + mid_tab]   ; full white only when all 4 slices are paint
+    mov [es:di + 1], al
+
+    mov ax, bp
+    mul cl
+    shr ax, 1
+    shr ax, 1
+    mov bx, ax
+    mov al, [cs:bx + cover_tab]
+    mov [es:di + 2], al
+    ret
+
+; ---
+; player lane and camera
+; the view is a spring pulled towards the lane the player is in, so a lane change eases out
+; and doesn't stop dead. damped enough to never overshoot, settles in about 15 frames
+;   lane 0 (left):   target = +640   (view shifts right, units are 1/16 px at row 104, t = 72)
+;   lane 1 (center): target = 0
+;   lane 2 (right):  target = -640
+; 40 px at row 104 is exactly one lane width there, so a car in the player's own lane stays
+; on x = 160 on every row (a row shifts by off * t / 72, same slope as the lane centers)
+; on top of that the view yaws a bit while it moves, like the nose of the car swinging into the
+; lane change. that is a flat shift of the whole road, 3 / 4 of the glide speed, 4 px at most
+; ---
+LANE_TARGET     equ 640
+
+cam_pos         dw 0            ; 1/16 px at the reference row
+cam_vel         dw 0            ; change per frame
+cam_off4        dw 0            ; cam_pos in 1/4 px, what the drawing uses
+cam_yaw18       dw 0            ; flat yaw in 1/18 px
+
+update_player_lane:
+    push ax
+    push bx
+    push cx
+    push dx
+
+    mov al, [cs:player_lane]
+    mov bx, LANE_TARGET
+    cmp al, 0
+    je upl_have_target
+    xor bx, bx
+    cmp al, 2
+    jne upl_have_target
+    mov bx, -LANE_TARGET
+upl_have_target:
+    mov cx, bx                  ; cx = target
+
+    ; pull towards the target: v = (v + e * 3 / 16) / 2 where e = target - pos
+    mov ax, cx
+    sub ax, [cs:cam_pos]
+    mov dx, ax
+    sar dx, 1
+    sar dx, 1
+    sar dx, 1                   ; e / 8
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1                   ; e / 16
+    add ax, dx
+    add ax, [cs:cam_vel]
+    mov dx, ax
+    sar dx, 1
+    sub ax, dx                  ; damping
+    mov [cs:cam_vel], ax
+    add ax, [cs:cam_pos]
+    mov [cs:cam_pos], ax
+
+    ; close enough and slow enough, just land on the target so it can't crawl forever
+    sub ax, cx
+    cmp ax, -8
+    jl upl_moving
+    cmp ax, 8
+    jg upl_moving
+    mov ax, [cs:cam_vel]
+    cmp ax, -8
+    jl upl_moving
+    cmp ax, 8
+    jg upl_moving
+    mov [cs:cam_pos], cx
+    mov word [cs:cam_vel], 0
+upl_moving:
+
+    ; numbers for everybody else
+    mov ax, [cs:cam_pos]
+    mov bx, ax
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    mov [cs:player_x_offset], ax    ; plain pixels at the reference row, for the other modules
+    mov ax, bx
+    sar ax, 1
+    sar ax, 1
+    mov [cs:cam_off4], ax
+
+    mov ax, [cs:cam_vel]
+    mov bx, ax
+    add ax, ax
+    add ax, bx
+    sar ax, 1
+    sar ax, 1
+    mov [cs:cam_yaw18], ax          ; 3 / 4 of the speed, in 1/18 px
+
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; per row shift of the view for rows 80 to 199, only rebuilt when the camera actually moved
+; the shift of the row with t = y - 32 is off4 * t / 288 px, so in eighteenths
+;   S = off4 * t / 16 + yaw18, split into sq = floor(S / 18) whole pixels and sr = S - 18 * sq
+; one entry per row: sq, sr (two words). row 80 has t = 48
+; ---
+lane_key_off    dw 0x7FFF       ; what the table was built for, an impossible value so the
+lane_key_yaw    dw 0x7FFF       ; first frame always builds
+lane_tab:
+    times 240 dw 0
+
+; sixths of a pixel in an eighteenth count: floor(sr / 3)
+third_tab:
+    db 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5
+
+; scratch values for the road drawing
+rd_ql   dw 0
+rd_dl   dw 0
+rd_pr   dw 0
+rd_fr   dw 0
+dv_base dw 0
+dv_p0   dw 0
+dv_tab  dw 0
+
+build_lane_shift:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov ax, [cs:cam_off4]
+    cmp ax, [cs:lane_key_off]
+    jne bls_build
+    mov ax, [cs:cam_yaw18]
+    cmp ax, [cs:lane_key_yaw]
+    je bls_done
+bls_build:
+    mov ax, [cs:cam_off4]
+    mov [cs:lane_key_off], ax
+    mov bx, [cs:cam_yaw18]
+    mov [cs:lane_key_yaw], bx
+
+    mov bx, 48
+    imul bx                     ; off4 * 48, at most 160 * 48 so it fits in ax
+    mov di, ax                  ; di = off4 * t, adds off4 every row
+    mov si, lane_tab
+    mov cx, 120
+bls_loop:
+    mov ax, di
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1                   ; / 16
+    add ax, [cs:cam_yaw18]
+    cwd
+    mov bx, 18
+    idiv bx                     ; ax = quotient, dx = remainder, both can be negative
+    or dx, dx
+    jns bls_pos
+    add dx, 18                  ; floor division
+    dec ax
+bls_pos:
+    mov [cs:si], ax
+    mov [cs:si + 2], dx
+    add si, 4
+    add di, [cs:cam_off4]
+    loop bls_loop
+
+bls_done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
 ; move every car towards us, speed * TRAFFIC_GAIN road units per frame
 ; a car that went under the hood comes back behind the horizon with the next lane of the
 ; pattern. the overshoot is kept, so the spacing between the cars does not jitter
@@ -623,7 +908,22 @@ tc_fill:
     push di
     push bp
     push es
+    ; cars can poke out of the screen sideways now, so clip x here
+    or ax, ax
+    jge tc_fill_left_ok
+    add cx, ax                  ; w shrinks by what hangs out on the left
+    xor ax, ax
+tc_fill_left_ok:
+    mov di, 320
+    sub di, ax                  ; room to the right edge
+    cmp cx, di
+    jle tc_fill_right_ok
+    mov cx, di
+tc_fill_right_ok:
+    cmp cx, 1
+    jl tc_fill_skip
     call fill_rect
+tc_fill_skip:
     pop es
     pop bp
     pop di
@@ -669,6 +969,26 @@ tc_geometry:
 tc_lane_left:
     sub bx, dx
 tc_xm_done:
+    ; same camera shift the road has on this row: off4 * t / 16 + yaw18 eighteenths of a pixel
+    ; rounded to the nearest pixel, floor style so left and right shifts behave the same
+    push bx
+    mov ax, [cs:cam_off4]
+    imul word [cs:tc_t]
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    add ax, [cs:cam_yaw18]
+    add ax, 9
+    cwd
+    mov bx, 18
+    idiv bx
+    or dx, dx
+    jns tc_shift_pos
+    dec ax                      ; idiv rounds towards zero, we want floor
+tc_shift_pos:
+    pop bx
+    add bx, ax
     mov [cs:tc_xm], bx
 
     mov ax, [cs:tc_w]
