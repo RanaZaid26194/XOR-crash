@@ -7,6 +7,54 @@
 ; nothing reads it yet, it is just here so the road code can pick it up later
 reverse_flag    db 0
 
+; pedal state for the hud: 1 while the key is physically held down
+; the bios buffer only tells about presses, so the real key down / key up codes are
+; read straight from the keyboard port (0x60): make code = pressed, break code = released
+; up arrow 0x48 / 0xC8, space 0x39 / 0xB9
+pedal_acc       db 0
+pedal_brk       db 0
+
+; ---
+; scan_pedals: once per frame, updates pedal_acc and pedal_brk
+; the port always holds the last key event, so a state only changes when its own
+; make or break code is the last thing that happened
+; nothing is shown as pressed once the round is over
+; ---
+scan_pedals:
+    push ax
+
+    cmp byte [game_state], 0
+    jne scp_clear
+
+    in al, 0x60
+    cmp al, 0x48
+    jne scp_not_up
+    mov byte [pedal_acc], 1
+    jmp scp_done
+scp_not_up:
+    cmp al, 0xC8
+    jne scp_not_up_rel
+    mov byte [pedal_acc], 0
+    jmp scp_done
+scp_not_up_rel:
+    cmp al, 0x39
+    jne scp_not_space
+    mov byte [pedal_brk], 1
+    jmp scp_done
+scp_not_space:
+    cmp al, 0xB9
+    jne scp_done
+    mov byte [pedal_brk], 0
+    jmp scp_done
+
+scp_clear:
+    mov byte [pedal_acc], 0
+    mov byte [pedal_brk], 0
+
+scp_done:
+    pop ax
+    ret
+
 ; ---
 ; non-blocking keyboard polling
 ; empties the whole bios buffer every frame, so holding a key never lags behind
@@ -14,6 +62,7 @@ reverse_flag    db 0
 ; buffer, but only esc does anything
 ; ---
 poll_keyboard:
+    call scan_pedals            ; pedal pressed look for the hud
     push ax
 poll_key_next:
     mov ah, 0x01                ; anything waiting in the buffer?

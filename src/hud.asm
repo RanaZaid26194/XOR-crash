@@ -309,10 +309,13 @@ whl_arc_no:
 ; the big one on the right, the brake is the smaller one next to it
 ; they float 6 px above the bottom edge now (pd_y + pd_h = 194), so the
 ; bottom corners are rounded and outlined like the top ones
-; just drawing for now, nothing reacts to touch yet
+; a pressed pedal (pd_down = 1) sits 3 px lower and gets a coloured strip on top
 ; ---
 draw_pedals:
-    ; brake first, small and on the far left
+    ; brake first, small and on the far left (red strip when pressed)
+    mov al, [pedal_brk]
+    mov [pd_down], al
+    mov word [pd_lit], 0x0C
     mov word [pd_x], 9
     mov word [pd_y], 164
     mov word [pd_w], 18
@@ -320,7 +323,10 @@ draw_pedals:
     mov word [pd_pitch], 5
     call draw_pedal
 
-    ; accelerator, taller and wider
+    ; accelerator, taller and wider (green strip when pressed)
+    mov al, [pedal_acc]
+    mov [pd_down], al
+    mov word [pd_lit], 0x0A
     mov word [pd_x], 30
     mov word [pd_y], 146
     mov word [pd_w], 22
@@ -336,6 +342,11 @@ draw_pedals:
 ; ---
 draw_pedal:
     pusha
+
+    cmp byte [pd_down], 0
+    je pd_up1
+    add word [pd_y], 3          ; pressed, the pedal goes down a bit
+pd_up1:
 
     ; outline and body are rounded rects, everything else plain rects
     mov word [ped_fn], rounded_rect
@@ -374,6 +385,20 @@ pd_rib:
     add bp, [pd_pitch]
     jmp pd_rib
 pd_rib_done:
+
+    cmp byte [pd_down], 0
+    je pd_up2
+    mov ax, [pd_x]              ; coloured strip across the top, shows it is pressed
+    add ax, 3
+    mov bx, [pd_y]
+    add bx, 2
+    mov cx, [pd_w]
+    sub cx, 6
+    mov dx, 2
+    mov si, [pd_lit]
+    call fill_rect
+    sub word [pd_y], 3          ; back to the normal spot
+pd_up2:
 
     popa
     ret
@@ -443,7 +468,8 @@ ped_frects:
 ; symbol, lit = lighter symbol
 ; ind_state says what is on: bit 0 left, bit 1 right, bit 2 hazard
 ; hazard on lights both arrows as well, like a real car
-; stays 0 for now, set it to 7 to see how they look when lit
+; update_indicators (below) sets it every frame: the side blinks for a moment after a
+; lane change, and the hazard blinks while the car is in a crash
 ; ---
 draw_indicators:
     pusha
@@ -926,6 +952,8 @@ update_hud_state:
 uh_dt_ok:
     mov [hud_dt], ax
 
+    call update_indicators
+
     cmp byte [game_state], 0
     jne uh_done                 ; round is over, nothing drains anymore
 
@@ -1179,6 +1207,73 @@ bn_draw:
 bn_ret:
     ret
 
+; ---
+; update_indicators: once per frame (called from update_hud_state), sets ind_state
+; - lane change: the arrow of that side blinks for IND_TICKS bios ticks (about 1.5 s)
+; - crash (collision_flag): hazard blinks, hazard also lights both arrows
+; - round over: everything off
+; blink speed comes from the bios tick counter, so it is the same at any frame rate
+; ---
+IND_TICKS       equ 28
+
+update_indicators:
+    push ax
+    push bx
+
+    cmp byte [game_state], 0
+    jne ui_off
+
+    ; did the lane change since the last frame?
+    mov al, [player_lane]
+    cmp al, [ind_prev_lane]
+    je ui_timer
+    mov bl, 1                   ; went to a lower lane number = left
+    jb ui_set_side
+    mov bl, 2                   ; right
+ui_set_side:
+    mov [ind_side], bl
+    mov word [ind_timer], IND_TICKS
+    mov [ind_prev_lane], al
+
+ui_timer:
+    mov ax, [hud_dt]
+    cmp [ind_timer], ax
+    ja ui_count
+    mov word [ind_timer], 0
+    jmp ui_pick
+ui_count:
+    sub [ind_timer], ax
+
+ui_pick:
+    xor bl, bl                  ; wanted bits, 0 = nothing
+    cmp word [ind_timer], 0
+    je ui_crash
+    mov bl, [ind_side]
+ui_crash:
+    cmp byte [collision_flag], 0
+    je ui_blink
+    mov bl, 4                   ; hazard
+
+ui_blink:
+    mov ax, [hud_last_tick]
+    test al, 8                  ; on for 8 ticks, off for 8 ticks
+    jnz ui_store
+    xor bl, bl
+ui_store:
+    mov [ind_state], bl
+    jmp ui_done
+
+ui_off:
+    mov byte [ind_state], 0
+    mov word [ind_timer], 0
+    mov al, [player_lane]
+    mov [ind_prev_lane], al
+
+ui_done:
+    pop bx
+    pop ax
+    ret
+
 ; steering wheel rects
 whl_spokes dw 262, 175, 29, 8, 0x14     ; left spoke
            dw 294, 186, 11, 14, 0x14    ; bottom spoke
@@ -1255,11 +1350,16 @@ pd_y     dw 0
 pd_w     dw 0
 pd_h     dw 0
 pd_pitch dw 4
+pd_down  db 0           ; 1 = the pedal being drawn is pressed
+pd_lit   dw 0x0A        ; colour of the pressed strip
 ped_fn   dw 0
 
 ; indicator scratch
 ind_n   db 0
 ind_state db 0          ; bit 0 left, bit 1 right, bit 2 hazard
+ind_prev_lane db 1      ; lane of the last frame, to spot a lane change
+ind_side db 0           ; which arrow is blinking (1 left, 2 right)
+ind_timer dw 0          ; bios ticks left of the lane change blink
 
 ; one line per button: x, bitmap, state bit, lit colour, unlit colour (7 bytes)
 ; arrows are green, hazard is red, unlit ones are medium and solid, lit ones go lighter
