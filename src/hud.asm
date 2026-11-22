@@ -67,6 +67,8 @@ dsc_table:
 draw_speed_box:
     pusha
 
+    call speed_to_digits        ; digits and led count from the real speed
+
     mov ax, 58
     mov bx, 178
     mov cx, 60
@@ -101,23 +103,23 @@ spd_ddone:
     mov dx, 0x0F
     call draw_tiny_str
 
-    ; led strip, 12 cells, 8 of them lit
+    ; led strip, 12 cells, lit ones follow the speed
     mov word [lc_w], 3
     mov word [lc_h], 3
     mov si, spd_cell_cols
     mov ax, 65
     mov bx, 194
     mov cx, 12
-    mov dx, 8
+    mov dx, [spd_lit]
     call draw_cells
 
     popa
     ret
 
 ; ---
-; Element 7: fuel gauge (half full)
+; Element 7: fuel gauge
 ; same rounded panel look as the speed box, X 187 to 250, rows 178 to 199
-; tiny FUEL label on top, then E, 10 led cells (red to green) and F
+; tiny FUEL label on top, then E, 10 led cells (green, red when low) and F
 ; pulled in a bit (64 wide now) so the steering wheel still has some air
 ; ---
 draw_fuel_bar:
@@ -136,14 +138,25 @@ draw_fuel_bar:
     mov dx, 0x0F
     call draw_tiny_str
 
-    ; cells, 5 of 10 lit
+    ; cells, one lit cell per 10 percent of fuel (rounded up)
+    mov ax, [fuel_level]
+    add ax, 9
+    xor dx, dx
+    mov bx, 10
+    div bx
+    mov bp, ax              ; bp = lit cells
+
+    mov si, fuel_cols_ok    ; green normally
+    cmp word [fuel_level], 25
+    jae fb_cols_set
+    mov si, fuel_cols_low   ; red once it is under 25
+fb_cols_set:
     mov word [lc_w], 3
     mov word [lc_h], 6
-    mov si, fuel_cell_cols
     mov ax, 200
     mov bx, 190
     mov cx, 10
-    mov dx, 5
+    mov dx, bp
     call draw_cells
 
     ; "E" and "F" on both sides of the cells
@@ -864,6 +877,169 @@ dr_done:
     popa
     ret
 
+; ---
+; live hud numbers (Part 2)
+; the pace is measured with the bios clock (18.2 ticks a second), not with frames,
+; so it feels the same whether dosbox runs the game fast or slow
+; time: one percent every TIME_TICKS ticks (about 1 second)
+; fuel: speed times the ticks that went by is added up, each time it passes fuel_cost
+; one percent is gone. fuel_cost lives in pickup.asm, it grows when you keep picking up cans
+; ---
+TIME_TICKS      equ 18
+
+; ---
+; update_hud_state: once per frame, called from the game loop
+; works out hud_dt (ticks since the last frame, pickup.asm uses it too),
+; then drains the time and the fuel while the round is on
+; ---
+update_hud_state:
+    push ax
+    push bx
+    push dx
+    push es
+
+    ; ticks since the last frame, low word of the bios tick counter is enough
+    mov ax, 0x0040
+    mov es, ax
+    mov ax, [es:0x006C]
+    mov bx, ax
+    sub ax, [hud_last_tick]
+    mov [hud_last_tick], bx
+    cmp ax, 4
+    jbe uh_dt_ok
+    mov ax, 4                   ; first frame or a long stall, don't dump it all at once
+uh_dt_ok:
+    mov [hud_dt], ax
+
+    cmp byte [game_state], 0
+    jne uh_done                 ; round is over, nothing drains anymore
+
+    ; time
+    mov ax, [hud_dt]
+    add [time_tick], ax
+uh_time_loop:
+    cmp word [time_tick], TIME_TICKS
+    jb uh_fuel
+    sub word [time_tick], TIME_TICKS
+    cmp word [time_remaining], 0
+    je uh_time_loop
+    dec word [time_remaining]
+    jmp uh_time_loop
+
+uh_fuel:
+    ; fuel only goes when the car is moving, speed 0 adds nothing
+    mov ax, [player_speed]
+    mul word [hud_dt]
+    add [fuel_acc], ax
+uh_fuel_loop:
+    mov ax, [fuel_cost]
+    cmp [fuel_acc], ax
+    jb uh_done
+    sub [fuel_acc], ax
+    cmp word [fuel_level], 0
+    je uh_fuel_loop
+    dec word [fuel_level]
+    jmp uh_fuel_loop
+
+uh_done:
+    pop es
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; speed_to_digits: player_speed into 3 ascii digits inside spd_digits_txt
+; also sets spd_lit, the number of led cells to light (one per 10 km/h, 0 to 12)
+; ---
+speed_to_digits:
+    push ax
+    push bx
+    push dx
+
+    mov ax, [player_speed]
+    xor dx, dx
+    mov bx, 10
+    div bx                      ; ax = speed / 10, dx = ones digit
+    mov [spd_lit], ax
+    add dl, '0'
+    mov [spd_digits_txt + 2], dl
+
+    xor dx, dx
+    div bx                      ; ax = hundreds, dx = tens digit
+    add dl, '0'
+    mov [spd_digits_txt + 1], dl
+    add al, '0'
+    mov [spd_digits_txt], al
+
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; draw_time_fill: the real time bar fill, called right after Zaid's draw_time_bar
+; his routine paints a fixed fill, so the cavity is wiped first and the fill is
+; drawn again from the bottom, as tall as time_remaining says (117 rows = 100)
+; ---
+draw_time_fill:
+    pusha
+
+    mov ax, 9
+    mov bx, 21
+    mov cx, 4
+    mov dx, 117
+    mov si, 0x14                ; empty cavity colour
+    call fill_rect
+
+    mov ax, [time_remaining]
+    cmp ax, 100
+    jbe tf_ok
+    mov ax, 100
+tf_ok:
+    mov bx, 117
+    mul bx                      ; time * 117
+    mov bx, 100
+    xor dx, dx
+    div bx                      ; ax = bar height in rows
+    cmp ax, 0
+    je tf_done
+    mov bp, ax                  ; bp = height
+    mov di, 138
+    sub di, bp                  ; di = top row of the fill
+
+    mov ax, 9
+    mov bx, di
+    mov cx, 4
+    mov dx, bp
+    mov si, 0x28                ; red body
+    call fill_rect
+
+    mov ax, 9
+    mov bx, di
+    mov cx, 1
+    mov dx, bp
+    mov si, 0x40                ; left shine
+    call fill_rect
+
+    mov ax, 12
+    mov bx, di
+    mov cx, 1
+    mov dx, bp
+    mov si, 0x04                ; right shade
+    call fill_rect
+
+    mov ax, 9
+    mov bx, di
+    mov cx, 4
+    mov dx, 1
+    mov si, 0x0F                ; white glint on top
+    call fill_rect
+
+tf_done:
+    popa
+    ret
+
 ; steering wheel rects
 whl_spokes dw 262, 175, 29, 8, 0x14     ; left spoke
            dw 294, 186, 11, 14, 0x14    ; bottom spoke
@@ -890,6 +1066,13 @@ spd_unit_txt   db "km/h", 0
 fuel_label_txt db "FUEL", 0
 fuel_e_txt     db "E", 0
 fuel_f_txt     db "F", 0
+
+; live hud scratch
+spd_lit   dw 0
+time_tick dw 0
+fuel_acc  dw 0
+hud_dt        dw 0      ; bios ticks since the last frame
+hud_last_tick dw 0
 
 rr_x dw 0
 rr_y dw 0
@@ -952,8 +1135,9 @@ bmp_hazard:
 
 ; led colours: green, then yellow, then red for the speed strip
 spd_cell_cols  db 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0E, 0x0E, 0x0E, 0x0C, 0x0C, 0x0C
-; fuel cells: red when nearly empty, yellow, then green
-fuel_cell_cols db 0x0C, 0x0C, 0x0E, 0x0E, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A
+; fuel cells: all green normally, all red under 25 percent
+fuel_cols_ok  db 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A
+fuel_cols_low db 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C
 
 ; segments a to g: x offset, y offset, width, height
 bd_segs:

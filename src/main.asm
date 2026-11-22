@@ -39,18 +39,23 @@ game_loop:
     call update_traffic
     call update_player_lane
     call check_collision
+    call update_hud_state       ; fuel and time drain
+    call update_fuel_pickup     ; fuel can on the road, refills the tank
 
     ; 4. render frame (world first, then hud on top)
     call draw_road_lanes
+    call draw_fuel_pickup       ; before the cars so they cover it, the hood covers its bottom
     call draw_traffic
     call draw_bonnet
     call draw_time_bar
+    call draw_time_fill         ; real time bar, paints over the fixed one
     call draw_dist_score
     call draw_speed_box
     call draw_fuel_bar
     call draw_pedals
     call draw_indicators
     call draw_steering_wheel
+    call draw_fuel_flash        ; FULL text after a pickup, last so nothing covers it
 
     jmp game_loop
 
@@ -90,4 +95,5 @@ vsync_wait_start:
 %include "src/gfx.asm"
 %include "src/font.asm"
 %include "src/scene.asm"
+%include "src/pickup.asm"
 %include "src/hud.asm"
