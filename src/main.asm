@@ -84,78 +84,9 @@ vsync_wait_start:
     ret
 
 ; ---
-; non-blocking keyboard polling
-; reads every key waiting in the bios buffer, not just one, so holding a key never lags behind
-; returns with carry set if esc was pressed, carry clear otherwise
-; ---
-poll_keyboard:
-    push ax
-poll_key_next:
-    mov ah, 0x01                ; any key waiting?
-    int 0x16
-    jz poll_key_done            ; zf set = buffer empty
-    mov ah, 0x00                ; take it out of the buffer
-    int 0x16
-
-    cmp al, 27                  ; esc
-    je poll_key_esc
-
-    cmp ah, 0x48                ; up arrow: accelerate
-    je key_up_accel
-    cmp ah, 0x50                ; down arrow: brake
-    je key_down_brake
-    cmp al, 0x20                ; space: brake
-    je key_down_brake
-    cmp ah, 0x4B                ; left arrow: lane left
-    je key_left_lane
-    cmp ah, 0x4D                ; right arrow: lane right
-    je key_right_lane
-    jmp poll_key_next
-
-key_up_accel:
-    mov ax, [player_speed]
-    add ax, 4
-    cmp ax, 120
-    jle key_set_speed
-    mov ax, 120
-key_set_speed:
-    mov [player_speed], ax
-    jmp poll_key_next
-
-key_down_brake:
-    mov ax, [player_speed]
-    sub ax, 6
-    jge key_set_brake
-    xor ax, ax
-key_set_brake:
-    mov [player_speed], ax
-    jmp poll_key_next
-
-key_left_lane:
-    cmp byte [player_lane], 0
-    jle poll_key_next
-    dec byte [player_lane]
-    jmp poll_key_next
-
-key_right_lane:
-    cmp byte [player_lane], 2
-    jge poll_key_next
-    inc byte [player_lane]
-    jmp poll_key_next
-
-poll_key_esc:
-    pop ax
-    stc
-    ret
-
-poll_key_done:
-    pop ax
-    clc
-    ret
-
-; ---
 ; shared files, kept after the exit code so they never run by accident
 ; ---
+%include "src/input.asm"
 %include "src/gfx.asm"
 %include "src/font.asm"
 %include "src/scene.asm"
