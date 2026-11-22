@@ -763,6 +763,267 @@ traffic_z_fine:
     ret
 
 ; ---
+; collision settings & state (Part 4)
+; ---
+COLLISION_Z_MAX     equ 16667       ; car enters bonnet impact zone (row 152)
+COLLISION_Z_MIN     equ 13900       ; car leaves under bonnet (row 175)
+COLLISION_PENALTY   equ 50          ; score deducted per crash
+COLLISION_COOLDOWN  equ 30          ; frames of crash recovery (~0.5 sec)
+COLLISION_REACH     equ 352         ; side by side distance that counts as a hit, in camera units
+                                    ; (640 = one lane, 352 = 55 percent, both cars are 55 percent wide)
+CRASH_RESPAWN_Z     equ TRAFFIC_Z_FAR + 3000    ; hit car waits this far behind the horizon
+
+CRASH_CAR_STAY      equ 8           ; frames the hit car stays in our face before it is cleared away
+
+collision_timer     db 0            ; cooldown frame counter
+crash_car           db 0            ; index of the car we hit, it is cleared CRASH_CAR_STAY frames later
+bonnet_dx           dw 0            ; hood shudder, set in check_collision and used by draw_bonnet
+bonnet_dy           dw 0
+
+; where each lane sits sideways in camera units, so it can be compared with cam_pos
+; (cam_pos is +640 when the player is in the left lane, so car x - player x = lane_x + cam_pos)
+lane_x_tab:
+    dw -640, 0, 640
+
+; ---
+; check_collision, once per frame after update_player_lane
+; a car hits when it reaches the hood (z between MIN and MAX) and is side by side with us
+; sideways uses the real camera position, not player_lane, so a lane change that is still
+; gliding can dodge a car, and a car can clip us while we are half way over
+; on a hit:
+;   player_speed = 0, score - 50 (never under 0), collision_flag and the cooldown start
+;   the hit car stays in front of the hood for CRASH_CAR_STAY frames so the hit is actually seen,
+;   then it goes back behind the horizon in a lane that is not ours
+; while the cooldown runs the speed is held at 0 (so holding Up can't drive off mid crash),
+; the world shakes (yaw added to cam_yaw18, which update_player_lane has just set this frame),
+; the hood shudders and draw_crash_flash draws the red frame
+; ---
+check_collision:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    mov word [cs:bonnet_dx], 0          ; no shudder unless the crash code below asks for it
+    mov word [cs:bonnet_dy], 0
+
+    cmp byte [cs:game_state], 0         ; victory or game over, nothing left to crash into
+    je cc_state_ok
+    jmp cc_done
+cc_state_ok:
+
+    ; 1. crash recovery running?
+    mov al, [cs:collision_timer]
+    or al, al
+    jz cc_check_cars
+    dec al
+    mov [cs:collision_timer], al
+    mov word [cs:player_speed], 0       ; held until the cooldown is over
+    jz cc_cleared                       ; that was the last frame (flags still from the dec)
+    cmp al, COLLISION_COOLDOWN - CRASH_CAR_STAY
+    jne cc_skip_tow
+    mov bl, [cs:crash_car]              ; time to tow the car away, the red frame is still thick
+    xor bh, bh
+    call crash_respawn
+cc_skip_tow:
+    jmp cc_shake
+cc_cleared:
+    mov byte [cs:collision_flag], 0     ; driving is allowed again
+    jmp cc_done
+
+cc_check_cars:
+    ; 2. look at the 3 traffic cars
+    xor bx, bx                          ; car index (0, 1, 2)
+cc_car_loop:
+    mov si, bx
+    add si, si                          ; word offset for z
+    mov ax, [cs:traffic_car_z + si]
+    cmp ax, COLLISION_Z_MAX
+    ja cc_next_car                      ; still ahead of the hood
+    cmp ax, COLLISION_Z_MIN
+    jb cc_next_car                      ; already under it
+
+    ; side by side? lane x of the car plus cam_pos is how far the car is from us sideways
+    mov al, [cs:traffic_car_lane + bx]
+    xor ah, ah
+    add ax, ax
+    mov si, ax
+    mov ax, [cs:lane_x_tab + si]
+    add ax, [cs:cam_pos]
+    or ax, ax
+    jns cc_dist_ok
+    neg ax
+cc_dist_ok:
+    cmp ax, COLLISION_REACH
+    jb cc_hit
+cc_next_car:
+    inc bx
+    cmp bx, 3
+    jb cc_car_loop
+    jmp cc_done
+
+cc_hit:
+    mov byte [cs:collision_flag], 1
+    mov byte [cs:collision_timer], COLLISION_COOLDOWN
+    mov word [cs:player_speed], 0
+
+    ; score penalty, clamped at 0
+    mov ax, [cs:player_score]
+    cmp ax, COLLISION_PENALTY
+    jbe cc_score_zero
+    sub ax, COLLISION_PENALTY
+    jmp cc_set_score
+cc_score_zero:
+    xor ax, ax
+cc_set_score:
+    mov [cs:player_score], ax
+
+    mov [cs:crash_car], bl              ; it stays visible for a few frames, cleared later by the cooldown code
+
+cc_shake:
+    mov byte [cs:collision_flag], 1
+    mov al, [cs:collision_timer]
+    call crash_shake
+
+cc_done:
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; the hit car leaves, bx = car index
+; it goes behind the horizon (not drawn, and it only walks into view once we drive again) and
+; into a lane that is not the player's, so we never get a new car in our face right after a crash
+; new lane = player lane + 1 or 2, mod 3, which one depends on the car so they don't all pile up
+; keeps bx, clobbers ax, cx, si
+; ---
+crash_respawn:
+    mov al, [cs:player_lane]
+    inc al
+    mov cl, bl
+    and cl, 1
+    add al, cl                          ; player lane + 1 or + 2
+    cmp al, 3
+    jb cr_lane_ok
+    sub al, 3
+cr_lane_ok:
+    mov [cs:traffic_car_lane + bx], al
+
+    mov si, bx
+    add si, si
+    mov ax, bx
+    mov cx, 1500
+    mul cx                              ; stagger the cars by 1500 per index
+    add ax, CRASH_RESPAWN_Z
+    mov [cs:traffic_car_z + si], ax
+    ret
+
+; ---
+; al = collision_timer (1 to 30), shakes the world and the hood, strongest right after the hit
+; world: flat yaw of timer * 3 eighteenths of a pixel (5 px at the start), sign flips every frame
+; hood: timer / 8 pixels sideways (3 at the start) and half of that up and down
+; ---
+crash_shake:
+    xor ah, ah
+    mov bx, ax                          ; bx = timer
+
+    mov ax, bx
+    add ax, bx
+    add ax, bx                          ; timer * 3
+    test bl, 1
+    jz cs_yaw_pos
+    neg ax
+cs_yaw_pos:
+    add [cs:cam_yaw18], ax
+
+    mov ax, bx
+    mov cl, 3
+    shr ax, cl                          ; timer / 8
+    mov dx, ax
+    test bl, 1
+    jz cs_dx_pos
+    neg ax
+cs_dx_pos:
+    mov [cs:bonnet_dx], ax
+
+    mov ax, dx
+    shr ax, 1                           ; half of it for up and down
+    test bl, 2
+    jz cs_dy_pos
+    neg ax
+cs_dy_pos:
+    mov [cs:bonnet_dy], ax
+    ret
+
+; ---
+; red frame around the world while the crash cooldown runs, called at the top of draw_bonnet
+; so it lands on the finished world and the hud still draws on top of it
+; thickness = timer / 2 (15 px right after the hit, shrinking to nothing), bright red first
+; and dark red for the second half, only existing palette colors (0x28 is the red of the red car)
+; rows 0 to 151 only, the hood and dash cover the rest
+; ---
+draw_crash_flash:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    push bp
+    push es
+
+    mov al, [cs:collision_timer]
+    xor ah, ah
+    mov bx, ax
+    shr bx, 1                           ; bx = thickness
+    jz dcf_done
+
+    mov ax, 0xA000
+    mov es, ax
+    cld
+
+    ; top bar, bx rows of full width
+    xor di, di
+    mov ax, bx
+    mov cx, 320
+    mul cx
+    mov cx, ax                          ; bytes in the top bar
+    mov al, 0x28                        ; bright red for the first half of the cooldown
+    cmp byte [cs:collision_timer], 16
+    jae dcf_color_ok
+    mov al, 0x04                        ; then dark red
+dcf_color_ok:
+    rep stosb
+
+    ; left and right bars for the rest of the rows, di is on the start of row bx now
+    mov dx, 320
+    sub dx, bx
+    sub dx, bx                          ; dx = 320 - 2 * thickness
+    mov bp, 152
+    sub bp, bx                          ; rows left
+dcf_side_loop:
+    mov cx, bx
+    rep stosb                           ; left bar
+    add di, dx
+    mov cx, bx
+    rep stosb                           ; right bar, ends on the next row start
+    dec bp
+    jnz dcf_side_loop
+
+dcf_done:
+    pop es
+    pop bp
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
 ; draw all 3 traffic obstacle cars sorted back to front
 ; ---
 draw_traffic:
@@ -1422,6 +1683,8 @@ draw_bonnet:
     mov es, ax
     cld
 
+    call draw_crash_flash       ; red frame while a crash is cooling down, under the hood
+
     ; 0. load the hood palette
     mov dx, 0x03C8
     mov al, 0xF6                ; first slot we own
@@ -1449,6 +1712,7 @@ bonnet_pal_loop:
 bonnet_row_loop:
     mov ax, bp
     add ax, 152
+    add ax, [cs:bonnet_dy]      ; shudder after a crash, 0 normally
     mov cx, 320
     mul cx                      ; dx:ax = y * 320
     mov di, ax
@@ -1457,6 +1721,7 @@ bonnet_row_loop:
     shl bx, 1
     add bx, 65                  ; bx = hw
     add di, 160
+    add di, [cs:bonnet_dx]
     sub di, bx                  ; di = left end of the hood on this row
 
     mov ax, bp
