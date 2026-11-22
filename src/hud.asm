@@ -14,6 +14,14 @@
 draw_dist_score:
     pusha
 
+    ; real numbers into the strings first (4 digits, zero padded)
+    mov ax, [player_score]
+    mov di, dsc_score_b
+    call u16_to_4
+    mov ax, [distance_m]
+    mov di, dsc_dist_b
+    call u16_to_4
+
     mov di, dsc_table
 dsc_loop:
     mov si, [di]            ; string, 0 = end of the table
@@ -47,13 +55,13 @@ dsc_table:
         db 0x0E
         dw dsc_dist_a, 198, 2
         db 0x0F
-        dw dsc_dist_b, 234, 2
+        dw dsc_dist_b, 232, 2
         db 0x0F
-        dw dsc_dist_c, 262, 2
+        dw dsc_dist_c, 264, 2
         db 0x0F
         dw dsc_dist_d, 274, 2
         db 0x0F
-        dw dsc_dist_e, 310, 2
+        dw dsc_dist_e, 306, 2
         db 0x0F
         dw 0
 
@@ -887,6 +895,13 @@ dr_done:
 ; ---
 TIME_TICKS      equ 18
 
+; distance: speed * ticks is added up in dist_acc, each time it passes DIST_COST
+; one meter is covered. 1000 m take about 75 s at 78 km/h (78 * 1365 ticks / 1000)
+; score: SCORE_PER_M points for every meter (the crash penalty lives in scene.asm)
+DIST_COST       equ 106
+DIST_GOAL       equ 1000
+SCORE_PER_M     equ 2
+
 ; ---
 ; update_hud_state: once per frame, called from the game loop
 ; works out hud_dt (ticks since the last frame, pickup.asm uses it too),
@@ -934,18 +949,74 @@ uh_fuel:
 uh_fuel_loop:
     mov ax, [fuel_cost]
     cmp [fuel_acc], ax
-    jb uh_done
+    jb uh_dist
     sub [fuel_acc], ax
     cmp word [fuel_level], 0
     je uh_fuel_loop
     dec word [fuel_level]
     jmp uh_fuel_loop
 
+uh_dist:
+    ; distance, same idea as the fuel: speed times ticks, one meter per DIST_COST
+    mov ax, [player_speed]
+    mul word [hud_dt]
+    add [dist_acc], ax
+uh_dist_loop:
+    cmp word [dist_acc], DIST_COST
+    jb uh_check_end
+    sub word [dist_acc], DIST_COST
+    cmp word [distance_m], DIST_GOAL
+    jae uh_dist_loop            ; goal reached, stop counting (just eat the rest)
+    inc word [distance_m]
+    add word [player_score], SCORE_PER_M
+    jmp uh_dist_loop
+
+uh_check_end:
+    ; victory first, so reaching 1000 m on the last drop of fuel still wins
+    cmp word [distance_m], DIST_GOAL
+    jb uh_check_over
+    mov byte [game_state], 1
+    jmp uh_stop
+uh_check_over:
+    cmp word [fuel_level], 0
+    je uh_over
+    cmp word [time_remaining], 0
+    jne uh_done
+uh_over:
+    mov byte [game_state], 2
+uh_stop:
+    mov word [player_speed], 0  ; road, traffic and cans stand still (they all run on speed)
+
 uh_done:
     pop es
     pop dx
     pop bx
     pop ax
+    ret
+
+; ---
+; u16_to_4: number into 4 ascii digits, zero padded (9999 is the most it shows)
+; AX = value, DI = 4 byte buffer
+; ---
+u16_to_4:
+    pusha
+
+    cmp ax, 9999
+    jbe un_ok
+    mov ax, 9999
+un_ok:
+    mov bx, 10
+    mov cx, 4
+    add di, 3                   ; fill from the last digit backwards
+un_loop:
+    xor dx, dx
+    div bx
+    add dl, '0'
+    mov [di], dl
+    dec di
+    loop un_loop
+
+    popa
     ret
 
 ; ---
@@ -1053,12 +1124,12 @@ whl_pads   dw 275, 177, 3, 4, 0x08      ; two little button pads on the left spo
 ; ---
 dsc_time_txt   db "Time", 0
 dsc_dist_a     db "DIST", 0
-dsc_dist_b     db "420", 0
+dsc_dist_b     db "0000", 0
 dsc_dist_c     db "/", 0
 dsc_dist_d     db "1000", 0
 dsc_dist_e     db "m", 0
 dsc_score_a    db "SCORE", 0
-dsc_score_b    db "4793", 0
+dsc_score_b    db "0000", 0
 
 spd_digits_txt db "078", 0
 spd_unit_txt   db "km/h", 0
@@ -1071,6 +1142,7 @@ fuel_f_txt     db "F", 0
 spd_lit   dw 0
 time_tick dw 0
 fuel_acc  dw 0
+dist_acc  dw 0
 hud_dt        dw 0      ; bios ticks since the last frame
 hud_last_tick dw 0
 
