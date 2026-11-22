@@ -55,6 +55,7 @@ game_loop:
     call draw_pedals
     call draw_indicators
     call draw_steering_wheel
+    call draw_banner            ; end of round box, on top of everything
     call draw_fuel_flash        ; FULL text after a pickup, last so nothing covers it
 
     jmp game_loop

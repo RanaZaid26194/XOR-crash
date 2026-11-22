@@ -1111,6 +1111,74 @@ tf_done:
     popa
     ret
 
+; ---
+; draw_banner: end of round box in the middle of the screen, drawn last in the frame
+; game_state 1 = VICTORY (green border), 2 = GAME OVER (red border), 0 = nothing
+; box x 70..249, y 48..123: 3 px border, black inside
+; title, then SCORE with the final score, then ESC TO EXIT
+; ---
+draw_banner:
+    cmp byte [game_state], 0
+    je bn_ret
+    pusha
+
+    mov word [bn_title], bn_victory_txt
+    mov word [bn_tx], 132
+    mov word [bn_col], 0x0A     ; green
+    cmp byte [game_state], 1
+    je bn_draw
+    mov word [bn_title], bn_over_txt
+    mov word [bn_tx], 124
+    mov word [bn_col], 0x0C     ; red
+
+bn_draw:
+    ; border, then the black inside on top of it
+    mov ax, 70
+    mov bx, 48
+    mov cx, 180
+    mov dx, 76
+    mov si, [bn_col]
+    call fill_rect
+    mov ax, 73
+    mov bx, 51
+    mov cx, 174
+    mov dx, 70
+    xor si, si
+    call fill_rect
+
+    ; title
+    mov si, [bn_title]
+    mov ax, [bn_tx]
+    mov bx, 60
+    mov dx, [bn_col]
+    call draw_string
+
+    ; SCORE and the final score
+    mov si, bn_score_lbl
+    mov ax, 120
+    mov bx, 84
+    mov dx, 0x0E
+    call draw_string
+    mov ax, [player_score]
+    mov di, bn_score_txt
+    call u16_to_4
+    mov si, bn_score_txt
+    mov ax, 168
+    mov bx, 84
+    mov dx, 0x0E
+    call draw_string
+
+    ; only esc works now
+    mov si, bn_esc_txt
+    mov ax, 116
+    mov bx, 104
+    mov dx, 0x0F
+    call draw_string
+
+    popa
+bn_ret:
+    ret
+
 ; steering wheel rects
 whl_spokes dw 262, 175, 29, 8, 0x14     ; left spoke
            dw 294, 186, 11, 14, 0x14    ; bottom spoke
@@ -1137,6 +1205,16 @@ spd_unit_txt   db "km/h", 0
 fuel_label_txt db "FUEL", 0
 fuel_e_txt     db "E", 0
 fuel_f_txt     db "F", 0
+
+; banner text and scratch
+bn_victory_txt db "VICTORY", 0
+bn_over_txt    db "GAME OVER", 0
+bn_score_lbl   db "SCORE", 0
+bn_score_txt   db "0000", 0
+bn_esc_txt     db "ESC TO EXIT", 0
+bn_title dw 0
+bn_tx    dw 0
+bn_col   dw 0
 
 ; live hud scratch
 spd_lit   dw 0
