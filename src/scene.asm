@@ -959,11 +959,331 @@ cs_dy_pos:
     ret
 
 ; ---
-; crash visual effect stub (called at top of draw_bonnet)
-; physical impact shaking and hood shudder are handled dynamically in crash_shake
+; crash visual effect, called at the top of draw_bonnet (es = back_seg, cld set)
+; fully stateless, everything comes from collision_timer t (30 on the hit frame down to 1), e = 30 - t
+;   t 30     white checkerboard dither over rows 0 to 151 (the hit car shows through), impact star, spark flash
+;   t 29     red checkerboard dither (opposite phase)
+;   t 28..1  red frame, thickness t / 4 pixels, so it thins out to nothing
+;   t 30..14 windshield star, the cracks grow outward one table entry per frame
+;   t 13..3  the cracks turn into dashes (every 2nd pixel, then every 4th) and are gone at t 2
+;   t 30..5  12 sparks fly out of the bumper (ballistic), white, then yellow, then hood orange 0xF9
+; everything stays in rows 0 to 151, the hood and the HUD paint over the rest
+; keeps all registers, es and the direction flag (cld) as draw_bonnet needs them
 ; ---
+DCF_VIEW_H      equ 152         ; viewport rows, the hood starts under this
+DCF_IX          equ 160         ; windshield impact point
+DCF_IY          equ 132
+DCF_BX          equ 160         ; bumper spark origin, just above the hood nose
+DCF_BY          equ 150
+DCF_NCRACKS     equ 16
+DCF_NSPARKS     equ 12
+DCF_SPARK_END_E equ 26          ; sparks are burnt out from this elapsed frame on
+
 draw_crash_flash:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+    push es
+
+    cmp byte [cs:game_state], 0
+    jne dcf_done                 ; round ended (victory/game over), don't freeze flash
+    mov al, [cs:collision_timer]
+    or al, al
+    jz dcf_done                 ; no crash running
+    cmp al, COLLISION_COOLDOWN
+    ja dcf_done                 ; never above the cooldown, just in case
+    mov es, [cs:back_seg]
+    cld
+
+    cmp al, COLLISION_COOLDOWN
+    jne dcf_not_white
+    mov al, 0x0F                ; frame 30, white dither
+    xor dl, dl
+    call dcf_dither
+    jmp short dcf_layers
+dcf_not_white:
+    cmp al, COLLISION_COOLDOWN - 1
+    jne dcf_layers
+    mov al, 0x28                ; frame 29, red dither on the other pixels
+    mov dl, 1
+    call dcf_dither
+
+dcf_layers:
+    call dcf_vignette
+    call dcf_cracks
+    call dcf_sparks
+
+dcf_done:
+    cld
+    pop es
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
     ret
+
+; ---
+; checkerboard over rows 0 to 151, every second pixel
+; al = colour, dl = 0 or 1 (which pixels of row 0), es = back_seg, cld
+; clobbers bx, cx, dx, di
+; ---
+dcf_dither:
+    mov bl, dl
+    xor bh, bh
+    mov di, bx                  ; di = start pixel of row 0
+    mov dx, DCF_VIEW_H
+dcf_dither_row:
+    push di
+    mov cx, 160
+dcf_dither_px:
+    stosb                       ; paint, then skip one
+    inc di
+    loop dcf_dither_px
+    pop di
+    add di, 320                 ; next row down, flip the phase so it is a checkerboard
+    xor di, 1
+    dec dx
+    jnz dcf_dither_row
+    ret
+
+; ---
+; red frame, t / 4 pixels thick on all four sides of the viewport, from frame 28 on
+; clobbers ax, bx, cx, dx, si
+; ---
+dcf_vignette:
+    mov al, [cs:collision_timer]
+    cmp al, COLLISION_COOLDOWN - 2
+    ja dcf_vg_ret               ; the two dither frames have no frame yet
+    xor ah, ah
+    mov dx, ax
+    shr dx, 1
+    shr dx, 1                   ; dx = thickness
+    jz dcf_vg_ret
+    mov si, 0x28
+    xor ax, ax
+    xor bx, bx
+    mov cx, 320
+    call fill_rect              ; top, ax = 0, bx = 0, w = 320, h = thickness
+    mov bx, DCF_VIEW_H
+    sub bx, dx
+    call fill_rect              ; bottom
+    xor bx, bx
+    mov cx, dx
+    mov dx, DCF_VIEW_H
+    call fill_rect              ; left
+    mov ax, 320
+    sub ax, cx
+    call fill_rect              ; right, bx = 0, w = thickness, h = 152
+dcf_vg_ret:
+    ret
+
+; ---
+; windshield star and cracks
+; the table entry n is drawn once n < 4 + e, so the cracks grow outward one piece per frame
+; at t 13 and below only every 2nd pixel of a crack is painted, at t 7 and below every 4th
+; clobbers ax, bx, cx, dx, si, di, bp
+; ---
+dcf_cracks:
+    mov al, [cs:collision_timer]
+    xor ah, ah
+    mov dx, ax                  ; dx = t
+    cmp dx, 2
+    ja dcf_ck_active
+    ret
+
+dcf_ck_active:
+    cmp dx, 14
+    jb dcf_ck_nostar
+    mov si, 0x0F                ; the impact star, a 3x3 core with a plus on it
+    mov ax, DCF_IX - 1
+    mov bx, DCF_IY - 1
+    mov cx, 3
+    mov dx, 3
+    call fill_rect
+    mov ax, DCF_IX - 4
+    mov bx, DCF_IY
+    mov cx, 9
+    mov dx, 1
+    call fill_rect
+    mov ax, DCF_IX
+    mov bx, DCF_IY - 4
+    mov cx, 1
+    mov dx, 9
+    call fill_rect
+    mov al, [cs:collision_timer]
+    xor ah, ah
+    mov dx, ax
+dcf_ck_nostar:
+    ; bl = pixel mask: a pixel is painted when (pixels left in the segment and mask) = 0
+    xor bx, bx
+    cmp dx, 13
+    ja dcf_ck_mask
+    mov bl, 1
+    cmp dx, 7
+    ja dcf_ck_mask
+    mov bl, 3
+dcf_ck_mask:
+    ; number of pieces = 34 - t, at most DCF_NCRACKS, bp = end of the part of the table in use
+    mov ax, 34
+    sub ax, dx
+    cmp ax, DCF_NCRACKS
+    jbe dcf_ck_count
+    mov ax, DCF_NCRACKS
+dcf_ck_count:
+    mov cl, 3
+    shl ax, cl                  ; entries are 8 bytes
+    add ax, dcf_crack_tab
+    mov bp, ax
+    mov si, dcf_crack_tab
+dcf_ck_seg:
+    cmp si, bp
+    jae dcf_ck_ret
+    mov di, [cs:si]             ; offset of the first pixel in the buffer
+    mov dx, [cs:si + 2]         ; offset step per pixel
+    mov cx, [cs:si + 4]         ; length
+    mov ax, [cs:si + 6]         ; al = crack colour, ah = shadow colour
+dcf_ck_px:
+    test cl, bl
+    jnz dcf_ck_skip
+    mov [es:di + 321], ah       ; shadow down and right, then the crack on top of it
+    mov [es:di], al
+dcf_ck_skip:
+    add di, dx
+    dec cl
+    jnz dcf_ck_px
+    add si, 8
+    jmp short dcf_ck_seg
+dcf_ck_ret:
+    ret
+
+; ---
+; sparks, 12 of them from the bumper
+; x = 160 + vx * e / 2, y = 150 + vy * e / 2 + e * e / 4 (vx and vy in half pixels per frame)
+; colour by age: white (e < 6), yellow (e < 14), hood orange 0xF9, 2x2 pixels while e < 8
+; anything outside x 0..318 or y 0..150 is skipped, so it never leaves the viewport
+; clobbers ax, bx, cx, dx, si, di, bp
+; ---
+dcf_sparks:
+    mov al, [cs:collision_timer]
+    xor ah, ah
+    mov dx, COLLISION_COOLDOWN
+    sub dx, ax
+    mov bp, dx                  ; bp = e
+    cmp bp, DCF_SPARK_END_E
+    jb dcf_sp_active
+    ret
+
+dcf_sp_active:
+    cmp bp, 1
+    ja dcf_sp_start
+    mov si, 0x0F                ; flash blob on the bumper in the first two frames
+    mov ax, DCF_BX - 7
+    mov bx, DCF_BY - 5
+    mov cx, 15
+    mov dx, 6
+    call fill_rect
+
+dcf_sp_start:
+    mov si, dcf_spark_tab
+dcf_sp_loop:
+    cmp si, dcf_spark_end
+    jae dcf_sp_ret
+    mov bx, bp                  ; bl = e (below 26, so a positive signed byte)
+    mov al, [cs:si]             ; vx
+    imul bl                     ; ax = vx * e
+    sar ax, 1
+    add ax, DCF_BX
+    cmp ax, 318
+    ja dcf_sp_next              ; off the sides (negative counts as big here)
+    mov di, ax                  ; di = x
+    mov al, [cs:si + 1]         ; vy
+    imul bl
+    sar ax, 1
+    mov dx, ax                  ; dx = vy * e / 2
+    mov al, bl
+    mul bl                      ; ax = e * e
+    shr ax, 1
+    shr ax, 1                   ; gravity pulls it down
+    add ax, dx
+    add ax, DCF_BY
+    cmp ax, DCF_BY
+    ja dcf_sp_next              ; fell behind the hood or flew above the top (negative)
+    mov dx, ax                  ; y is below 256 here
+    mov cl, 6
+    shl ax, cl                  ; y * 64
+    mov dh, dl
+    xor dl, dl                  ; y * 256
+    add ax, dx
+    add di, ax                  ; di = y * 320 + x
+
+    mov al, 0x0F
+    cmp bp, 6
+    jb dcf_sp_paint
+    mov al, 0x0E
+    cmp bp, 14
+    jb dcf_sp_paint
+    mov al, 0xF9
+dcf_sp_paint:
+    mov [es:di], al
+    cmp bp, 8
+    jae dcf_sp_next
+    mov [es:di + 1], al
+    mov [es:di + 320], al
+    mov [es:di + 321], al
+dcf_sp_next:
+    add si, 2
+    jmp short dcf_sp_loop
+dcf_sp_ret:
+    ret
+
+; one crack piece: start x, start y, step x, step y, length, then 8 bytes per entry
+; colour word is white 0x0F with a light gray shadow 0x17
+%macro dcf_seg 5
+    dw (%2) * 320 + (%1), (%4) * 320 + (%3), %5, 0x170F
+%endmacro
+
+; 5 first pieces at the impact point, then the second ring, then the third, then one side branch
+; every piece starts where the one before it in its branch ended
+dcf_crack_tab:
+    dcf_seg 160, 132, -1, -1, 6     ; left up        -> 154,126
+    dcf_seg 160, 132,  0, -1, 7     ; up             -> 160,125
+    dcf_seg 160, 132,  1, -1, 5     ; right up       -> 165,127
+    dcf_seg 160, 132,  1,  0, 10    ; right          -> 170,132
+    dcf_seg 160, 132, -1,  1, 5     ; left down      -> 155,137
+    dcf_seg 154, 126, -1,  0, 9     ; -> 145,126
+    dcf_seg 160, 125, -1, -1, 6     ; -> 154,119
+    dcf_seg 165, 127,  1,  0, 7     ; -> 172,127
+    dcf_seg 170, 132,  1,  1, 6     ; -> 176,138
+    dcf_seg 155, 137, -1,  0, 9     ; -> 146,137
+    dcf_seg 145, 126, -1, -1, 8     ; -> 137,118
+    dcf_seg 154, 119,  0, -1, 9     ; -> 154,110
+    dcf_seg 172, 127,  1, -1, 9     ; -> 181,118
+    dcf_seg 176, 138,  1,  0, 8     ; -> 184,138
+    dcf_seg 146, 137, -1,  1, 5     ; -> 141,142
+    dcf_seg 154, 119, -1,  0, 8     ; side branch   -> 146,119
+
+; spark velocities, db vx, vy in half pixels per frame (negative vy is up)
+dcf_spark_tab:
+    db -14,  -9
+    db -10, -15
+    db  -7, -11
+    db  -4, -18
+    db  -2,  -8
+    db   0, -13
+    db   2, -16
+    db   4,  -7
+    db   6, -14
+    db   9, -10
+    db  12, -17
+    db  15,  -6
+dcf_spark_end:
 
 ; ---
 ; draw all 3 traffic obstacle cars sorted back to front
