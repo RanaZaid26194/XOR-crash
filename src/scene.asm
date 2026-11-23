@@ -959,62 +959,245 @@ cs_dy_pos:
     ret
 
 ; ---
-; red frame around the world while the crash cooldown runs, called at the top of draw_bonnet
-; so it lands on the finished world and the hud still draws on top of it
-; thickness = timer / 2 (15 px right after the hit, shrinking to nothing), bright red first
-; and dark red for the second half, only existing palette colors (0x28 is the red of the red car)
+; red crash vignette, called at the top of draw_bonnet so it lands on the finished world
+; and the hood and hud still draw on top of it
+; instead of a solid frame it is a stippled red border, three nested rings that get sparser
+; towards the middle (75%, 50%, 25% of the pixels), so the road stays visible through it
+;   ring 0 level 3, bright red 0x28      ring 1 level 2, bright red 0x28
+;   ring 2 level 1, dark red 0x04        (only existing palette colors, no dac writes needed)
+; collision_timer (30 down to 1) drives it:
+;   the border is (timer + 3) / 4 words thick, so 16 px at the hit, shrinking down to 2 px
+;   the density steps down too, level 3 from timer 20 up, level 2 down to 10, then only level 1
+; the dither is a 2x2 bayer pattern done with word masks (two pixels per read, and, or, write)
 ; rows 0 to 151 only, the hood and dash cover the rest
 ; ---
+DCF_LVL3_TIMER      equ 20          ; timer at or above this starts with three rings
+DCF_LVL2_TIMER      equ 10          ; at or above this (and below the one above) two rings
+
+dcf_tw      dw 0                    ; total thickness in words
+dcf_w       dw 0                    ; thickness of one ring in words
+dcf_b       dw 0                    ; outer edge of the ring being drawn, in words (bp is the inner one)
+dcf_A       dw 0                    ; the same two edges in pixels
+dcf_B       dw 0
+dcf_row     dw 0                    ; start offset of the row the side loop is on
+dcf_cnt     dw 0                    ; words per run
+dcf_lvl     db 0                    ; density level of the ring being drawn (3 = densest)
+dcf_mask    dw 0, 0                 ; what to keep of the world, [even row, odd row]
+dcf_red     dw 0, 0                 ; red pixels to put in, same order
+
 draw_crash_flash:
+    cmp byte [cs:collision_timer], 0
+    jne dcf_go
+    ret
+dcf_go:
     push ax
     push bx
     push cx
     push dx
+    push si
     push di
     push bp
     push es
 
     mov al, [cs:collision_timer]
     xor ah, ah
-    mov bx, ax
-    shr bx, 1                           ; bx = thickness
-    jz dcf_done
+    mov bx, ax                          ; bx = timer
+
+    ; how dense the outermost ring is, drops as the crash fades away
+    mov byte [cs:dcf_lvl], 3
+    cmp bl, DCF_LVL3_TIMER
+    jae dcf_lvl_ok
+    dec byte [cs:dcf_lvl]
+    cmp bl, DCF_LVL2_TIMER
+    jae dcf_lvl_ok
+    dec byte [cs:dcf_lvl]
+dcf_lvl_ok:
+    ; thickness in words = (timer + 3) / 4, one ring is a third of it (rounded up)
+    mov ax, bx
+    add ax, 3
+    mov cl, 4
+    div cl
+    xor ah, ah
+    mov [cs:dcf_tw], ax
+    add ax, 2
+    mov cl, 3
+    div cl
+    xor ah, ah
+    mov [cs:dcf_w], ax
 
     mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
     cld
+    xor bp, bp                          ; bp = inner edge of the ring, starts at the screen edge
 
-    ; top bar, bx rows of full width
-    xor di, di
-    mov ax, bx
-    mov cx, 320
-    mul cx
-    mov cx, ax                          ; bytes in the top bar
-    mov al, 0x28                        ; bright red for the first half of the cooldown
-    cmp byte [cs:collision_timer], 16
-    jae dcf_color_ok
-    mov al, 0x04                        ; then dark red
-dcf_color_ok:
-    rep stosb
+dcf_ring_loop:
+    cmp byte [cs:dcf_lvl], 0
+    je dcf_rings_done
+    cmp bp, [cs:dcf_tw]
+    jae dcf_rings_done
+    mov ax, bp
+    add ax, [cs:dcf_w]
+    cmp ax, [cs:dcf_tw]
+    jbe dcf_b_ok
+    mov ax, [cs:dcf_tw]                 ; last ring takes whatever is left
+dcf_b_ok:
+    mov [cs:dcf_b], ax
+    call dcf_set_masks
+    call dcf_draw_ring
+    mov bp, [cs:dcf_b]                  ; next ring starts where this one ended
+    cmp byte [cs:dcf_lvl], 1
+    je dcf_ring_loop                    ; never thinner than the faintest level, so the edge fades instead of cutting off
+    dec byte [cs:dcf_lvl]
+    jmp dcf_ring_loop
 
-    ; left and right bars for the rest of the rows, di is on the start of row bx now
-    mov dx, 320
-    sub dx, bx
-    sub dx, bx                          ; dx = 320 - 2 * thickness
-    mov bp, 152
-    sub bp, bx                          ; rows left
-dcf_side_loop:
-    mov cx, bx
-    rep stosb                           ; left bar
-    add di, dx
-    mov cx, bx
-    rep stosb                           ; right bar, ends on the next row start
-    dec bp
-    jnz dcf_side_loop
-
-dcf_done:
+dcf_rings_done:
     pop es
     pop bp
     pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; fills dcf_mask / dcf_red for the level in dcf_lvl (2x2 bayer, red where the cell value < level)
+; a word is two pixels, the low byte is the left one
+;   level 3: even row both red, odd row right one red
+;   level 2: even row left one red, odd row right one red (checkerboard)
+;   level 1: even row left one red, odd row nothing
+; ---
+dcf_set_masks:
+    push ax
+    push dx
+    mov al, 0x28
+    cmp byte [cs:dcf_lvl], 2
+    jae dsm_col
+    mov al, 0x04                        ; the thin inner ring is dark red
+dsm_col:
+    mov ah, al
+    mov dx, ax                          ; dx = red in both pixels
+
+    and ax, 0x00FF                      ; red in the left pixel only
+    mov [cs:dcf_red], ax
+    mov word [cs:dcf_mask], 0xFF00
+    mov ax, dx
+    and ax, 0xFF00                      ; red in the right pixel only
+    mov [cs:dcf_red + 2], ax
+    mov word [cs:dcf_mask + 2], 0x00FF
+
+    cmp byte [cs:dcf_lvl], 3
+    jne dsm_not3
+    mov word [cs:dcf_mask], 0           ; level 3 even row, whole word red
+    mov [cs:dcf_red], dx
+dsm_not3:
+    cmp byte [cs:dcf_lvl], 1
+    jne dsm_done
+    mov word [cs:dcf_mask + 2], 0xFFFF  ; level 1 odd row, leave the world alone
+    mov word [cs:dcf_red + 2], 0
+dsm_done:
+    pop dx
+    pop ax
+    ret
+
+; ---
+; one run of stipple on the current row
+; in: di = start offset (even x), si = 0 for an even row or 2 for an odd row, dcf_cnt = words
+; keeps every register
+; ---
+dcf_run:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov dx, [cs:dcf_red + si]
+    or dx, dx
+    jz dcf_dr_done                      ; nothing to paint on this row
+    mov bx, [cs:dcf_mask + si]
+    mov cx, [cs:dcf_cnt]
+dcf_dr_loop:
+    mov ax, [es:di]                     ; two world pixels
+    and ax, bx                          ; keep the ones that stay
+    or ax, dx                           ; red in the other ones
+    stosw
+    loop dcf_dr_loop
+dcf_dr_done:
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; draws one ring, bp = inner edge and dcf_b = outer edge (both in words, so 2 px each)
+; a top strip over the full inner width, then a left and a right strip down to row 151
+; ---
+dcf_draw_ring:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov ax, bp
+    shl ax, 1
+    mov [cs:dcf_A], ax
+    mov ax, [cs:dcf_b]
+    shl ax, 1
+    mov [cs:dcf_B], ax
+
+    ; top strip: rows A to B - 1, from x = A to x = 320 - A
+    mov ax, [cs:dcf_A]
+    mov cx, 320
+    mul cx
+    add ax, [cs:dcf_A]
+    mov di, ax
+    mov ax, 160
+    sub ax, bp
+    sub ax, bp
+    mov [cs:dcf_cnt], ax
+    mov bx, [cs:dcf_A]                  ; bx = current row
+    mov cx, [cs:dcf_B]
+    sub cx, bx                          ; rows in the strip
+ddr_top_loop:
+    mov si, bx
+    and si, 1
+    shl si, 1
+    call dcf_run
+    add di, 320
+    inc bx
+    loop ddr_top_loop
+
+    ; side strips: rows B to 151
+    mov ax, [cs:dcf_B]
+    mov cx, 320
+    mul cx
+    mov [cs:dcf_row], ax
+    mov ax, [cs:dcf_b]
+    sub ax, bp
+    mov [cs:dcf_cnt], ax                ; words per side strip
+    mov bx, [cs:dcf_B]
+ddr_side_loop:
+    mov si, bx
+    and si, 1
+    shl si, 1
+    mov di, [cs:dcf_row]
+    add di, [cs:dcf_A]                  ; left strip starts at x = A
+    call dcf_run
+    mov di, [cs:dcf_row]
+    add di, 320
+    sub di, [cs:dcf_B]                  ; right strip starts at x = 320 - B
+    call dcf_run
+    add word [cs:dcf_row], 320
+    inc bx
+    cmp bx, 152
+    jb ddr_side_loop
+
+    pop di
+    pop si
     pop dx
     pop cx
     pop bx
