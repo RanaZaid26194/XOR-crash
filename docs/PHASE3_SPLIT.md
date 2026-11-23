@@ -138,17 +138,17 @@ The highway and parking screens look like Figures 3 and 4 of the project PDF, wi
 The time bar, distance and score text and the traffic positions stay as they are now.
 
 #### Zaid's part: World, Bonnet & Traffic Look (`src/scene.asm`)
-- [ ] Roadside buildings along both sides of the highway (simple boxes in perspective, with windows) in place of the plain grass.
-- [ ] Original bonnet shape and the dashboard base in the Figure 3 style, and lane markings like the figure.
-- [ ] Parking screen like Figure 4: tree line behind the lot, white parking lines and the cones and cars in the same places.
-- [ ] Traffic cars and parked cars redrawn with the more detailed original look (same positions and sizes, so collisions do not change).
+- [x] Roadside scenery along both sides of the highway in place of plain grass (rare roadside trees cycling across 3 models: broad tiered tree, conical pine tree, and circular rounded tree with 3D depth).
+- [x] Original bonnet shape and the dashboard base in the Figure 3 style, and lane markings like the figure.
+- [x] Parking screen like Figure 4: perimeter concrete barrier wall with red/white safety trim, white parking lines, target bay with goal tint, 3D concrete wheel stop, parked cars with contact shadows, and cones.
+- [x] Traffic cars and parked cars redrawn with the more detailed original look (taillights, windshield, roof, bumper, contact ground shadows).
 
 #### Ahsan's part: Instruments & Wheel Look (`src/hud.asm`)
 - [ ] Speedometer: a round dial from 0 to 200 km/h with a needle that follows `player_speed` and the digital number below it.
 - [ ] Fuel gauge: a round dial from E to F with a needle that follows `fuel_level`, and a fuel icon that turns red when fuel is low.
 - [x] Indicators and hazard: the green arrows light up when the player moves toward that side, the red triangle in the middle is the hazard light and can stay off (reuses `ind_state`).
 - [ ] Lane guide arrows: a small panel at the top with one arrow per lane, the arrow of the lane the car is in is highlighted (reads `player_lane`).
-- [ ] Gear box at the bottom left: shows `D` when driving and `R` while reversing (reads `reverse_flag`).
+- [x] Gear box at the bottom left: shows `D` when driving and `R` while reversing (reads `reverse_flag`).
 - [x] Steering wheel in the original look (dark rim with the center cap), in the same place as now.
 
 ### Bonus 2: Steering Wheel Movement (+5 marks)

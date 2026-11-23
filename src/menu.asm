@@ -33,8 +33,10 @@ dm_have_copy:
     mov byte [player_lane], 1
     call update_road_scroll
     call update_traffic
+    call update_road_scenery
     call update_player_lane
     call draw_road_lanes
+    call draw_road_scenery
     call draw_traffic
 
     ; dashboard strip first, it also hides the cars that pass under the bonnet
@@ -80,6 +82,9 @@ mn_enter:
     mov di, mn_s_pat
     mov cx, 3
     rep movsb
+    mov word [scenery_z], 38000
+    mov byte [scenery_side], 1
+    mov byte [scenery_type], 0
     pop es
     popa
     ret

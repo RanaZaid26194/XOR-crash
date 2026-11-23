@@ -441,6 +441,11 @@ traffic_car_tc      db 0x0C, 0x0F, 0x0C         ; hot core of the taillight
 traffic_car_pat     db 0, 3, 6
 traffic_draw_order  db 0, 1, 2
 
+; ---------- roadside scenery (highway only) ----------
+scenery_z           dw 52000          ; how far away the one active object is
+scenery_side        db 0              ; 0 = left grass, 1 = right grass
+scenery_type        db 0              ; 0 = tree, 1 = bush
+
 ; repeating lane sequence for traffic cars upon respawn
 traffic_pattern:
     db 1, 0, 2, 0, 2, 1, 2, 1, 0
@@ -1578,6 +1583,230 @@ draw_one_traffic_car:
     call tc_paint_lights
     call tc_paint_tires
 tc_ret:
+    ret
+
+; ---
+; update_road_scenery: scrolls roadside trees/bushes on highway grass
+; ---
+update_road_scenery:
+    push ax
+    push bx
+    push dx
+    mov ax, [cs:player_speed]
+    mov bx, TRAFFIC_GAIN
+    mul bx                     ; ax = how much closer we got this frame
+    mov bx, [cs:scenery_z]
+    sub bx, ax
+    jc .respawn                ; wrapped around, definitely passed us
+    cmp bx, TRAFFIC_Z_NEAR
+    jae .store
+.respawn:
+    mov bx, 52000              ; far away again, so it pops in rarely
+    xor byte [cs:scenery_side], 1
+    test byte [cs:scenery_side], 1
+    jnz .store                 ; cycle tree type every second respawn
+    inc byte [cs:scenery_type]
+    cmp byte [cs:scenery_type], 3
+    jb .store
+    mov byte [cs:scenery_type], 0
+.store:
+    mov [cs:scenery_z], bx
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; scen_part: draws one slice of a tree, stacked upwards from the row in bx
+; in:  al = colour, cl = width divisor, ch = height divisor
+;      bx = row to sit on, bp = centre x, di = t
+; out: bx = top row of this slice, so the next one can sit on it
+; ---
+scen_part:
+    push ax                    ; keep the colour for later
+    push cx                    ; keep both divisors
+    xor ch, ch                 ; cx = width divisor
+    mov ax, di
+    xor dx, dx
+    div cx                     ; ax = width = t / divisor
+    pop cx
+    push ax                    ; width waits on the stack
+    mov cl, ch
+    xor ch, ch                 ; cx = height divisor
+    mov ax, di
+    xor dx, dx
+    div cx
+    mov dx, ax                 ; dx = height
+    pop cx                     ; cx = width
+    mov ax, cx
+    shr ax, 1
+    neg ax
+    add ax, bp                 ; x = centre - width/2
+    sub bx, dx                 ; bx = top row of the slice
+    pop si
+    and si, 0x00FF             ; si = colour
+
+    ; 1. render foliage or trunk block
+    call tc_fill
+    ret
+
+; ---
+; scen_canopy_shadow: 1-row dark underside shadow edge along base tier of canopy
+; ---
+scen_canopy_shadow:
+    push bx
+    push dx
+    add bx, dx
+    dec bx                     ; bottom-most row of this tier
+    mov dx, 1
+    mov si, 0x00               ; crisp black shadow line
+    call tc_fill
+    pop dx
+    pop bx
+    ret
+
+; ---
+; draw_road_scenery: renders rare roadside tree or bush on highway grass
+; ---
+draw_road_scenery:
+    cmp word [cs:scenery_z], TRAFFIC_Z_FAR
+    ja .ret
+    cmp word [cs:scenery_z], TRAFFIC_Z_NEAR
+    jae .in_range
+.ret:
+    ret
+.in_range:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+    mov bx, [cs:scenery_z]
+    mov dx, 0x001E
+    mov ax, 0x8480
+    div bx                     ; ax = t = 2000000 / z
+    mov di, ax                 ; di = t for the whole routine
+    mov [cs:tc_t], di          ; sway code reads it from here
+    mov bx, 5
+    mul bx
+    mov bx, 6
+    xor dx, dx
+    div bx                     ; ax = 5t/6 (curb distance from centre)
+    mov bp, ax
+    mov ax, [cs:cam_off4]      ; same camera sway as the road edges
+    imul word [cs:tc_t]
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    sar ax, 1
+    add ax, [cs:cam_yaw18]
+    add ax, 9
+    cwd
+    mov bx, 18
+    idiv bx
+    add ax, 160                ; ax = road centre on screen
+    mov bx, di
+    shr bx, 1
+    shr bx, 1
+    add bx, 6                  ; margin, t/4 + 6, objects are slimmer now
+    add bx, bp                 ; curb offset + margin
+    cmp byte [cs:scenery_side], 0
+    jne .right
+    neg bx
+.right:
+    add ax, bx
+    mov bp, ax                 ; bp = object centre x
+    cmp bp, 320
+    jb .on_screen
+    jmp .out
+.on_screen:
+    mov bx, 32
+    add bx, di                 ; bx = ground row
+
+    ; ground contact shadow under trunk (anchors tree to grass)
+    mov ax, bp
+    sub ax, 3
+    mov cx, 6
+    mov dx, 1
+    mov si, 0x00
+    call tc_fill
+
+    cmp byte [cs:scenery_type], 0
+    jne .not_tree0
+
+    ; --- Tree 1: Broad tiered tree ---
+    mov al, 0x06
+    mov cx, 0x060C             ; trunk w = t/12, h = t/6
+    call scen_part
+    mov al, 0x02
+    mov cx, 0x0803             ; bottom tier w = t/3, h = t/8
+    call scen_part
+    call scen_canopy_shadow
+    mov al, 0x02
+    mov cx, 0x0A04             ; middle tier w = t/4, h = t/10
+    call scen_part
+    mov al, 0x0A
+    mov cx, 0x0A06             ; top cap w = t/6, h = t/10
+    call scen_part
+    jmp .out
+
+.not_tree0:
+    cmp byte [cs:scenery_type], 1
+    jne .tree_round
+
+    ; --- Tree 2: Compact triangular cone / pine tree ---
+    mov al, 0x06
+    mov cx, 0x080E             ; trunk w = t/14, h = t/8
+    call scen_part
+    mov al, 0x02
+    mov cx, 0x0A04             ; tier 1 (base) w = t/4, h = t/10
+    call scen_part
+    call scen_canopy_shadow
+    mov al, 0x02
+    mov cx, 0x0A06             ; tier 2 (mid)  w = t/6, h = t/10
+    call scen_part
+    mov al, 0x02
+    mov cx, 0x0A09             ; tier 3 (upper) w = t/9, h = t/10
+    call scen_part
+    mov al, 0x0A
+    mov cx, 0x0810             ; tip (cone peak) w = t/16, h = t/8
+    call scen_part
+    jmp .out
+
+.tree_round:
+    ; --- Tree 3: Circular Round Tree (Modeled from Sample Image) ---
+    mov al, 0x06
+    mov cx, 0x060E             ; trunk w = t/14, h = t/6
+    call scen_part
+
+    mov al, 0x02
+    mov cx, 0x1006             ; tier 1 (bottom curve) w = t/6, h = t/16
+    call scen_part
+    call scen_canopy_shadow
+
+    mov al, 0x02
+    mov cx, 0x0E05             ; tier 2 (lower belly)  w = t/5, h = t/14
+    call scen_part
+    mov al, 0x02
+    mov cx, 0x0C04             ; tier 3 (equator)      w = t/4, h = t/12
+    call scen_part
+    mov al, 0x0A
+    mov cx, 0x0E05             ; tier 4 (upper curve)  w = t/5, h = t/14
+    call scen_part
+    mov al, 0x0A
+    mov cx, 0x1008             ; tier 5 (rounded dome) w = t/8, h = t/16
+    call scen_part
+
+.out:
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
     ret
 
 ; ax = max(ax, bx)
@@ -2971,6 +3200,11 @@ reset_world_state:
     mov cx, 3
     rep movsb
 
+    ; scenery back to starting spot
+    mov word [scenery_z], 52000
+    mov byte [scenery_side], 0
+    mov byte [scenery_type], 0
+
     ; highway starts rolling, parking starts standing still
     mov word [player_speed], 78
     cmp byte [game_mode], 2
@@ -3212,6 +3446,22 @@ pdc_gl_set:
     mov [cs:tc_gy], ax
     mov [cs:tc_gh], cx
 
+    ; 1. ground contact shadow under car (0x14 dark asphalt shadow)
+    ; grounds the tires and chassis onto the pavement, fills undercarriage between wheels
+    mov ax, [cs:tc_xl]
+    dec ax
+    mov bx, [cs:tc_y]
+    dec bx
+    mov cx, [cs:tc_w]
+    add cx, 2
+    mov dx, 1
+    cmp word [cs:tc_w], 20
+    jl pdc_sh_1
+    inc dx                      ; 2-row shadow for near cars
+pdc_sh_1:
+    mov si, 0x14
+    call tc_fill
+
     ; render with existing tc_paint routines
     call tc_paint_body
     call tc_paint_cabin
@@ -3365,6 +3615,9 @@ pk_tb       dw 0                ; t of the far end (first row)
 pk_tf       dw 0                ; t of the near end (last row)
 pk_xl       dw 0
 pk_xr       dw 0
+pk_xll      dw 0                ; outer left divider of stall -1 (X = -900)
+pk_xrr      dw 0                ; outer right divider of stall +1 (X = +900)
+bay_cur_col dw 0x0A             ; pulsed target bay color
 pk_back_vis db 0
 pk_front_vis db 0
 p_let_x0    dw 0
@@ -3372,24 +3625,85 @@ p_let_y0    dw 0
 p_let_w     dw 0
 p_let_h     dw 0
 
-; in: di = t, out: pk_xl / pk_xr = screen x of the left / right bay edge
+; in: di = t, out: pk_xl, pk_xr, pk_xll, pk_xrr
+; uses symmetric rounding to nearest pixel (+/- 576) so all 4 lines stay 100% straight and uniform
 pdb_calc:
     push ax
     push cx
     push dx
-    mov cx, 1152
+
+    ; 1. left green bay edge: X = -300
     mov ax, -300
     sub ax, [cs:park_x]
-    imul di
+    imul di                     ; dx:ax = x_rel * t
+    or dx, dx
+    js pdb_round_l_neg
+    add ax, 576
+    adc dx, 0
+    jmp pdb_div_l
+pdb_round_l_neg:
+    sub ax, 576
+    sbb dx, 0
+pdb_div_l:
+    mov cx, 1152
     idiv cx
     add ax, 160
     mov [cs:pk_xl], ax
+
+    ; 2. right green bay edge: X = +300
     mov ax, 300
     sub ax, [cs:park_x]
-    imul di
+    imul di                     ; dx:ax = x_rel * t
+    or dx, dx
+    js pdb_round_r_neg
+    add ax, 576
+    adc dx, 0
+    jmp pdb_div_r
+pdb_round_r_neg:
+    sub ax, 576
+    sbb dx, 0
+pdb_div_r:
+    mov cx, 1152
     idiv cx
     add ax, 160
     mov [cs:pk_xr], ax
+
+    ; 3. outer left stall divider: X = -900
+    mov ax, -900
+    sub ax, [cs:park_x]
+    imul di
+    or dx, dx
+    js pdb_round_ll_neg
+    add ax, 576
+    adc dx, 0
+    jmp pdb_div_ll
+pdb_round_ll_neg:
+    sub ax, 576
+    sbb dx, 0
+pdb_div_ll:
+    mov cx, 1152
+    idiv cx
+    add ax, 160
+    mov [cs:pk_xll], ax
+
+    ; 4. outer right stall divider: X = +900
+    mov ax, 900
+    sub ax, [cs:park_x]
+    imul di
+    or dx, dx
+    js pdb_round_rr_neg
+    add ax, 576
+    adc dx, 0
+    jmp pdb_div_rr
+pdb_round_rr_neg:
+    sub ax, 576
+    sbb dx, 0
+pdb_div_rr:
+    mov cx, 1152
+    idiv cx
+    add ax, 160
+    mov [cs:pk_xrr], ax
+
     pop dx
     pop cx
     pop ax
@@ -3403,8 +3717,9 @@ pdb_cross:
     add bx, 32
     mov cx, [cs:pk_xr]
     sub cx, ax
+    inc cx                      ; span pk_xl..pk_xr inclusive
     mov dx, 2
-    mov si, BAY_COLOR
+    mov si, [cs:bay_cur_col]
     call tc_fill
     ret
 
@@ -3428,6 +3743,24 @@ park_draw_bay:
     push si
     push di
     push bp
+
+    ; dynamic pulsing green for the goal bay (arcade feedback)
+    ; pulses between bright neon green 0x0A and deeper green 0x02
+    mov si, 0x0A
+    cmp byte [cs:park_in_bay], 0
+    je pdb_not_in_bay
+    ; when parked in bay: celebratory white/green flash
+    mov si, 0x0F
+    test byte [cs:hud_last_tick], 4
+    jnz pdb_col_set
+    mov si, 0x0A
+    jmp pdb_col_set
+pdb_not_in_bay:
+    test byte [cs:hud_last_tick], 8
+    jz pdb_col_set
+    mov si, 0x02
+pdb_col_set:
+    mov [cs:bay_cur_col], si
 
     mov byte [cs:pk_back_vis], 0
     mov byte [cs:pk_front_vis], 0
@@ -3456,7 +3789,7 @@ pdb_front:
     cmp ax, TRAFFIC_Z_NEAR
     jb pdb_front_near
     cmp ax, TRAFFIC_Z_FAR
-    ja pdb_gone                 ; the whole bay is behind the horizon
+    ja pdb_early                ; the whole bay is behind the horizon (hops to pdb_ret)
     call pk_z_to_t
     mov [cs:pk_tf], ax
     mov byte [cs:pk_front_vis], 1
@@ -3474,28 +3807,108 @@ pdb_side_row:
     call pdb_calc
     mov bx, di
     add bx, 32
+    mov dx, 1
+
+    ; 1. Target bay floor tint (dark green 0x02 goal zone, Dr. Driving style)
+    mov ax, [cs:pk_xl]
+    add ax, 2
+    mov cx, [cs:pk_xr]
+    sub cx, ax
+    dec cx                      ; span between the two green lines
+    jle pdb_no_floor
+    mov si, 0x02                ; dark green goal zone tint
+    call tc_fill
+pdb_no_floor:
+
+    ; 2. Outer stall divider lines (clean concrete white/gray 0x1B, width 2)
+    mov cx, 2
+    mov si, 0x1B
+    mov ax, [cs:pk_xll]
+    call tc_fill                ; stall -1 outer line [pk_xll, pk_xll + 1]
+    mov ax, [cs:pk_xrr]
+    dec ax
+    call tc_fill                ; stall +1 outer line [pk_xrr - 1, pk_xrr]
+
+    ; 3. Green center target bay side lines (pulsing green, symmetric width 2)
     mov ax, [cs:pk_xl]
     mov cx, 2
-    mov dx, 1
-    mov si, BAY_COLOR
-    call tc_fill
+    mov si, [cs:bay_cur_col]
+    call tc_fill                ; left bay line [pk_xl, pk_xl + 1]
     mov ax, [cs:pk_xr]
-    sub ax, 2
-    call tc_fill                ; same bx, cx, dx, si
+    dec ax                      ; right bay line [pk_xr - 1, pk_xr]
+    call tc_fill
     inc di
     jmp pdb_side_loop
 
 pdb_ends:
     cmp byte [cs:pk_back_vis], 0
-    je pdb_no_back
+    jne pdb_has_back
+    jmp pdb_no_back
+pdb_has_back:
+
+    ; refresh projection for the back row di = pk_tb
     mov di, [cs:pk_tb]
+    call pdb_calc
+
+    ; 1. Adjacent stalls back lines (white/concrete 0x1B)
+    ; Stall -1 back line: from pk_xll to pk_xl
+    mov ax, [cs:pk_xll]
+    mov bx, di
+    add bx, 32
+    mov cx, [cs:pk_xl]
+    sub cx, ax
+    inc cx
+    mov dx, 2
+    mov si, 0x1B
+    call tc_fill
+
+    ; Stall +1 back line: from pk_xr to pk_xrr
+    mov ax, [cs:pk_xr]
+    mov bx, di
+    add bx, 32
+    mov cx, [cs:pk_xrr]
+    sub cx, ax
+    inc cx
+    mov dx, 2
+    mov si, 0x1B
+    call tc_fill
+
+    ; 2. Target bay back line (pulsing green)
     call pdb_cross
+
+    ; 3. 3D Concrete Wheel Stop inside the target bay
+    ; Inset curb block: ax = pk_xl + 3, width = pk_xr - pk_xl - 6
+    mov ax, [cs:pk_xl]
+    add ax, 3
+    mov cx, [cs:pk_xr]
+    sub cx, [cs:pk_xl]
+    sub cx, 6
+    cmp cx, 8
+    jl pdb_no_back              ; too narrow at extreme distance
+
+    ; Top highlight: concrete white (0x1B) at row Y - 1
+    mov bx, di
+    add bx, 31
+    mov dx, 1
+    mov si, 0x1B
+    call tc_fill
+
+    ; Body: medium concrete gray (0x18) at row Y
+    mov bx, di
+    add bx, 32
+    mov dx, 1
+    mov si, 0x18
+    call tc_fill
+
+    ; Contact shadow: dark asphalt shadow (0x14) at row Y + 1
+    mov bx, di
+    add bx, 33
+    mov dx, 1
+    mov si, 0x14
+    call tc_fill
+
 pdb_no_back:
-    cmp byte [cs:pk_front_vis], 0
-    je pdb_no_front
-    mov di, [cs:pk_tf]
-    call pdb_cross
-pdb_no_front:
+    ; front end of bay stays open so the player drives into an open U-stall
 
     ; the P, centered in the bay at Z = 22500, drawn upright on the asphalt
     mov ax, 0
@@ -3582,25 +3995,57 @@ draw_parking_scene:
     mov es, [cs:back_seg]       ; back buffer
     cld
 
-    ; 1. Sky: rows 0 to 67 in sky blue (color 0x4D)
+    ; 1. Sky: rows 0 to 65 in sky blue (color 0x4D, matches highway)
     xor di, di
     mov ax, 0x4D4D
-    mov cx, 10880               ; 68 * 320 / 2 words
+    mov cx, 10560               ; 66 * 320 / 2 words
     rep stosw
 
-    ; 2. Horizon haze: rows 68 to 75
+    ; 2. Horizon haze: rows 66 to 71 (matches highway haze 0xEA..0xEF)
     mov al, 0xEA
 dps_haze_loop:
     mov ah, al
     mov cx, 160
     rep stosw
     inc al
-    cmp al, 0xF2
+    cmp al, 0xF0
     jb dps_haze_loop
 
-    ; 3. Distant tree line / lot wall: rows 76 to 79 (dark green)
-    mov ax, 0x0202
-    mov cx, 640                 ; 4 * 320 / 2 words
+    ; 3. Perimeter Concrete Barrier Wall with Red Safety Trim (rows 72 to 79, Dr. Driving style)
+    ; Row 72: Concrete cap / coping (0x1B concrete white/gray)
+    mov ax, 0x1B1B
+    mov cx, 160
+    rep stosw
+
+    ; Rows 73-74: Upper concrete wall face (0x18 medium concrete gray)
+    mov ax, 0x1818
+    mov cx, 320                 ; 2 rows * 160 words
+    rep stosw
+
+    ; Rows 75-76: High-visibility Red & White hazard safety stripe band (2 rows)
+    ; 16-pixel alternating blocks of Red (0x28) and White (0x0F)
+    mov cx, 640                 ; 2 rows * 320 pixels
+dps_hazard_loop:
+    mov ax, cx
+    and ax, 16
+    jnz dps_hz_red
+    mov al, 0x0F                ; white safety reflector block
+    stosb
+    jmp dps_hz_next
+dps_hz_red:
+    mov al, 0x28                ; vivid red safety reflector block
+    stosb
+dps_hz_next:
+    loop dps_hazard_loop
+
+    ; Rows 77-78: Lower concrete wall base (0x18 medium concrete gray)
+    mov ax, 0x1818
+    mov cx, 320                 ; 2 rows * 160 words
+    rep stosw
+
+    ; Row 79: Wall base contact shadow / seam (0x14 dark charcoal shadow)
+    mov ax, 0x1414
+    mov cx, 160
     rep stosw
 
     ; 4. Parking lot asphalt: rows 80 to 199 (color 0x19)

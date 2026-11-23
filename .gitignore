@@ -17,6 +17,8 @@ capture/
 *.wav
 stdout.txt
 stderr.txt
+errors.txt
+ERRORS.TXT
 
 # ide and editor configs
 .vscode/

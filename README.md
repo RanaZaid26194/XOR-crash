@@ -58,12 +58,14 @@ Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 
 | Key | Action |
 | --- | --- |
+| 1 | Select Highway level in start menu |
+| 2 | Select Parking level in start menu |
 | Up Arrow | Accelerate forward |
 | Space | Brake gradually down to 0 |
-| Left Arrow | Steer one lane left (does nothing at the left edge lane) |
-| Right Arrow | Steer one lane right (does nothing at the right edge lane) |
-| Down Arrow | Reverse (only active at speed 0, never used for braking) |
-| Select Highway level in start menu | |
+| Left Arrow | Steer left (highway lane change / parking crawl steering) |
+| Right Arrow | Steer right (highway lane change / parking crawl steering) |
+| Down Arrow | Reverse (active only at speed 0, crawl backwards) |
+| Esc | Return to Start Menu (from within level), or exit to DOS (from Start Menu) |
 
 ## Phases and Deadlines
 
@@ -75,7 +77,7 @@ Inside AFD, use F1 or F2 to single-step instructions and inspect registers.
 
 ## Who Worked on What
 
-The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, time bar) and the program setup. Ahsan owns the instruments and text on top (wheel, pedals, indicator buttons, speed box, fuel bar, distance and score) and the shared drawing helpers.
+The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, time bar, parking 3D scene, scenery) and the program setup. Ahsan owns the instruments and text on top (wheel, pedals, indicator buttons, speed box, fuel bar, distance and score) and the shared drawing helpers.
 
 | Feature / Task | Assigned Partner | Scope / Module | Status |
 | --- | --- | --- | --- |
@@ -84,6 +86,11 @@ The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, ti
 | Bonnet and cockpit view | Zaid | Orange bonnet geometry, dashboard contour, cockpit frame (`scene.asm`) | Done |
 | Time bar | Zaid | Vertical bar on the left edge, frame outline, progress fill (`scene.asm`) | Done |
 | Setup and draw order | Zaid | Mode 13h init, palette, calling the draw routines in order (`main.asm`) | Done |
+| Start Menu & Level Dispatch | Ahsan & Zaid | Interactive selection menu with animated demo highway, menu cards, level dispatch (`menu.asm`, `main.asm`) | Done |
+| Parking Lot 3D Scene | Zaid | Perspective lot, parked cars with contact shadows, cones, open U-bay with goal tint, 3D concrete wheel stop, perimeter hazard barrier wall (`scene.asm`) | Done |
+| Parking Motion & Camera | Zaid | Forward drive, reverse backing crawl, lateral steering, boundary clamping (`scene.asm`) | Done |
+| Parking Collision & Proximity Sensor | Zaid & Ahsan | Collision checks, bay parking goal detection, 3-stage distance proximity sensor (`scene.asm`, `hud.asm`) | Done |
+| Roadside Scenery | Zaid | Rare highway and menu roadside trees (broad tiered tree, cone pine tree, circular round tree with 3D depth) (`scene.asm`, `menu.asm`) | Done |
 | Steering wheel | Ahsan | Steering wheel rim, center hub, left and right spokes, clipped at the screen edges (`hud.asm`) | Done |
 | Distance and score | Ahsan | Top HUD readout text, distance/score layout, "Time" label (`hud.asm`) | Done |
 | Speed box | Ahsan | Bottom-left of centre rounded speedometer box, big 7 segment digits "078" with a small km/h label (`hud.asm`) | Done |

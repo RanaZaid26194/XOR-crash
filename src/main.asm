@@ -67,6 +67,7 @@ hw_no_esc:
     ; 2. update 3d world simulation
     call update_road_scroll
     call update_traffic
+    call update_road_scenery
     call update_player_lane
     call check_collision
     call update_hud_state       ; fuel and time drain
@@ -75,6 +76,7 @@ hw_no_esc:
     ; 3. render frame into the back buffer (world first, then hud on top)
     call draw_road_lanes
     call draw_fuel_pickup       ; before cars so they cover it, hood covers bottom
+    call draw_road_scenery
     call draw_traffic
     call draw_bonnet
     call draw_time_bar
