@@ -93,10 +93,10 @@ Agreed rules for these variables:
 - [x] Clamp `park_x` and `park_z` so the car cannot leave the lot.
 
 ### Part 4: Parking Collision & Sensor Distance (`src/scene.asm`)
-- [ ] Box check between the car and each parked car and cone using `park_x` and `park_z`.
-- [ ] On a touch: `park_hit = 1`, `player_speed = 0`, score minus 50 (clamped at 0) and a short crash cooldown like Phase 2, then the player can drive on or reverse away.
-- [ ] Every frame, compute the distance to the nearest parked car or cone and store it in `sensor_dist`.
-- [ ] Set `park_in_bay = 1` only when the whole car body is inside the P bay rectangle.
+- [x] Box check between the car and each parked car and cone using `park_x` and `park_z`.
+- [x] On a touch: `park_hit = 1`, `player_speed = 0`, score minus 50 (clamped at 0) and a short crash cooldown like Phase 2, then the player can drive on or reverse away.
+- [x] Every frame, compute the distance to the nearest parked car or cone and store it in `sensor_dist`.
+- [x] Set `park_in_bay = 1` only when the whole car body is inside the P bay rectangle.
 
 ---
 

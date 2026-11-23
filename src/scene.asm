@@ -2930,8 +2930,199 @@ upm_exit:
     pop ax
     ret
 
+; =================================================================
+; Phase 3, Part 4: Parking Collision & Sensor Distance (Zaid)
+; =================================================================
+
+; Obstacle world tables: 2 cones at entrance, 2 side cars, 1 far car
+park_obs_x          dw -300, 300, -640, 640, 0
+park_obs_z          dw 19500, 19500, 22000, 22000, 32000
+park_obs_reach      dw 200, 200, 352, 352, 352
+PARK_OBS_COUNT      equ 5
+
+; Bay success bounding box (where the whole car fits inside the P bay)
+BAY_X_TOLERANCE     equ 140         ; |park_x| <= 140 (car width 320 stays within -300..+300)
+BAY_Z_ENTER         equ 9600        ; car rear clears front cones at 19500 (rear = park_z + 9900)
+BAY_Z_LEAVE         equ 11000       ; car front stays before back line at 25500
+
 ; ---
-; check_parking_collision: Part 4 placeholder (box hits, sensor_dist, bay check)
+; check_parking_collision: handles parking collisions, sensor distance and bay check
+; called once per frame from mode_parking in main.asm
+; reads: park_x, park_z, collision_timer, player_score, game_state
+; writes: park_hit, park_in_bay, sensor_dist, collision_timer, collision_flag, player_speed
+; preserves all registers
 ; ---
 check_parking_collision:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    cmp byte [cs:game_state], 0     ; round over (parked or game over)? skip collision
+    je cpc_active
+    jmp cpc_done
+cpc_active:
+
+    mov word [cs:bonnet_dx], 0
+    mov word [cs:bonnet_dy], 0
+
+    ; 1. handle active crash cooldown
+    mov al, [cs:collision_timer]
+    or al, al
+    jz cpc_no_cooldown
+    dec al
+    mov [cs:collision_timer], al
+    mov word [cs:player_speed], 0   ; hold speed at 0 during crash recovery
+    jz cpc_cooldown_ended           ; last frame of cooldown
+    mov byte [cs:collision_flag], 1
+    mov byte [cs:park_hit], 1
+    call crash_shake                ; hood shudder and camera shake
+    jmp cpc_calc_sensor
+cpc_cooldown_ended:
+    mov byte [cs:collision_flag], 0
+    mov byte [cs:park_hit], 0
+    jmp cpc_calc_sensor
+
+cpc_no_cooldown:
+    ; 2. check collision against all 5 obstacles
+    xor bx, bx                      ; obstacle index 0..4
+cpc_obs_loop:
+    mov si, bx
+    add si, si                      ; word offset
+
+    ; relative Z = Z_obs - park_z
+    mov ax, [cs:park_obs_z + si]
+    sub ax, [cs:park_z]
+
+    ; check if within front bumper impact zone [13900, 16667]
+    cmp ax, COLLISION_Z_MAX
+    ja cpc_next_obs
+    cmp ax, COLLISION_Z_MIN
+    jb cpc_next_obs
+
+    ; check lateral overlap: |X_obs - park_x| < reach
+    mov ax, [cs:park_obs_x + si]
+    sub ax, [cs:park_x]
+    or ax, ax
+    jns cpc_x_pos
+    neg ax
+cpc_x_pos:
+    cmp ax, [cs:park_obs_reach + si]
+    jb cpc_trigger_crash
+
+cpc_next_obs:
+    inc bx
+    cmp bx, PARK_OBS_COUNT
+    jb cpc_obs_loop
+    jmp cpc_calc_sensor
+
+cpc_trigger_crash:
+    mov byte [cs:collision_flag], 1
+    mov byte [cs:park_hit], 1
+    mov byte [cs:collision_timer], COLLISION_COOLDOWN
+    mov word [cs:player_speed], 0
+
+    ; snap park_z back so obstacle sits just outside the impact zone (prevents repeat hits)
+    mov ax, [cs:park_obs_z + si]
+    sub ax, COLLISION_Z_MAX + 1
+    mov [cs:park_z], ax
+
+    ; deduct 50 points, floor at 0
+    mov ax, [cs:player_score]
+    cmp ax, COLLISION_PENALTY
+    jbe cpc_score_zero
+    sub ax, COLLISION_PENALTY
+    jmp cpc_score_set
+cpc_score_zero:
+    xor ax, ax
+cpc_score_set:
+    mov [cs:player_score], ax
+
+    mov al, [cs:collision_timer]
+    call crash_shake
+
+cpc_calc_sensor:
+    ; 3. find nearest forward obstacle distance for sensor_dist (0 = touching impact line)
+    mov di, 0x7FFF                  ; di = min_dist (start at max)
+    xor bx, bx
+cpc_sensor_loop:
+    mov si, bx
+    add si, si
+
+    ; relative Z = Z_obs - park_z
+    mov ax, [cs:park_obs_z + si]
+    sub ax, [cs:park_z]
+
+    ; only look at obstacles ahead of front bumper (z_rel >= 13900)
+    cmp ax, TRAFFIC_Z_NEAR
+    jb cpc_sensor_next
+
+    ; dist = max(0, z_rel - COLLISION_Z_MAX) so 0 = touching
+    cmp ax, COLLISION_Z_MAX
+    jb cpc_sensor_touching
+    sub ax, COLLISION_Z_MAX
+    jmp cpc_sensor_dist_ok
+cpc_sensor_touching:
+    xor ax, ax
+cpc_sensor_dist_ok:
+    mov cx, ax                      ; cx = distance to impact line
+
+    ; check if obstacle is within sensor cone (|dx| <= 450)
+    mov ax, [cs:park_obs_x + si]
+    sub ax, [cs:park_x]
+    or ax, ax
+    jns cpc_sensor_x_pos
+    neg ax
+cpc_sensor_x_pos:
+    cmp ax, 450
+    ja cpc_sensor_next
+
+    ; closer than current min_dist?
+    cmp cx, di
+    jae cpc_sensor_next
+    mov di, cx                      ; update min_dist
+
+cpc_sensor_next:
+    inc bx
+    cmp bx, PARK_OBS_COUNT
+    jb cpc_sensor_loop
+
+    mov [cs:sensor_dist], di        ; write shared sensor_dist
+
+    ; 4. bay occupancy check (park_in_bay = 1 if whole car is inside bay)
+    ; lateral check: |park_x| <= BAY_X_TOLERANCE
+    mov ax, [cs:park_x]
+    or ax, ax
+    jns cpc_bay_x_pos
+    neg ax
+cpc_bay_x_pos:
+    cmp ax, BAY_X_TOLERANCE
+    ja cpc_bay_no
+
+    ; longitudinal check: BAY_Z_ENTER <= park_z <= BAY_Z_LEAVE
+    mov ax, [cs:park_z]
+    cmp ax, BAY_Z_ENTER
+    jb cpc_bay_no
+    cmp ax, BAY_Z_LEAVE
+    ja cpc_bay_no
+
+    ; car must not currently be touching an obstacle
+    cmp byte [cs:park_hit], 0
+    jne cpc_bay_no
+
+    mov byte [cs:park_in_bay], 1
+    jmp cpc_done
+
+cpc_bay_no:
+    mov byte [cs:park_in_bay], 0
+
+cpc_done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
     ret
