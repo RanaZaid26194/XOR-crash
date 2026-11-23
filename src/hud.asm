@@ -24,6 +24,11 @@ draw_dist_score:
 
     mov di, dsc_table
 dsc_loop:
+    cmp byte [game_mode], 2
+    jne dsc_go
+    cmp di, dsc_table + 14      ; first 2 lines are SCORE, the rest is DIST
+    jae dsc_done
+dsc_go:
     mov si, [di]            ; string, 0 = end of the table
     cmp si, 0
     je dsc_done
@@ -176,6 +181,115 @@ fb_cols_set:
     mov si, fuel_f_txt
     mov ax, 242
     call draw_tiny_str
+
+    popa
+    ret
+
+; ---
+; draw_parking_sensor: small and simple, top right, 20 x 15 (x 298..317, y 2..16)
+; three bars above a tiny car: far = green (widest), middle = yellow, near = red (narrowest)
+; they light up one by one as sensor_dist gets smaller, unlit = dim grey (0x13)
+; almost touching (SENS_BEEP): the frame blinks red (bios tick, same at any speed)
+; touching (sensor_dist 0): all bars and the car turn red
+; ---
+draw_parking_sensor:
+    pusha
+
+    ; frame colour: grey, or red on the blink phase when almost touching
+    mov word [sns_bc], 0x07
+    cmp word [sensor_dist], SENS_BEEP
+    jae sns_frame
+    test byte [hud_last_tick], 2
+    jz sns_frame
+    mov word [sns_bc], 0x0C
+sns_frame:
+    mov ax, 298
+    mov bx, 2
+    mov cx, 20
+    mov dx, 15
+    mov si, [sns_bc]
+    call rounded_rect
+    mov ax, 299
+    mov bx, 3
+    mov cx, 18
+    mov dx, 13
+    xor si, si
+    call rounded_rect
+
+    mov dx, 2                   ; every bar is 2 px tall
+
+    ; far bar, green
+    mov si, 0x13
+    cmp word [sensor_dist], SENS_GREEN
+    jae sns_far
+    mov si, 0x0A
+sns_far:
+    cmp word [sensor_dist], 0
+    jne sns_far_go
+    mov si, 0x0C
+sns_far_go:
+    mov ax, 301
+    mov bx, 5
+    mov cx, 14
+    call fill_rect
+
+    ; middle bar, yellow
+    mov si, 0x13
+    cmp word [sensor_dist], SENS_YELLOW
+    jae sns_mid
+    mov si, 0x0E
+sns_mid:
+    cmp word [sensor_dist], 0
+    jne sns_mid_go
+    mov si, 0x0C
+sns_mid_go:
+    mov ax, 303
+    mov bx, 8
+    mov cx, 10
+    call fill_rect
+
+    ; near bar, red
+    mov si, 0x13
+    cmp word [sensor_dist], SENS_RED
+    jae sns_near
+    mov si, 0x0C
+sns_near:
+    mov ax, 305
+    mov bx, 11
+    mov cx, 6
+    call fill_rect
+
+    ; tiny car under the bars (white, red when touching)
+    mov si, 0x0F
+    cmp word [sensor_dist], 0
+    jne sns_car
+    mov si, 0x0C
+sns_car:
+    mov ax, 305
+    mov bx, 14
+    mov cx, 6
+    call fill_rect
+
+    popa
+    ret
+; ---
+; draw_parking_banner: dark box at the top center with the level name
+; the hyphen is blank in the big font, so two spaces are used instead
+; ---
+draw_parking_banner:
+    pusha
+
+    mov ax, 88
+    mov bx, 1
+    mov cx, 144
+    mov dx, 16
+    call draw_panel
+
+    mov si, pkb_txt
+    mov ax, 96
+    mov bx, 5
+    mov dx, 0x0E
+    call draw_string
 
     popa
     ret
@@ -1081,6 +1195,10 @@ TIME_TICKS      equ 18
 ; distance: speed * ticks is added up in dist_acc, each time it passes DIST_COST
 ; one meter is covered. 1000 m take about 75 s at 78 km/h (78 * 1365 ticks / 1000)
 ; score: SCORE_PER_M points for every meter (the crash penalty lives in scene.asm)
+SENS_GREEN      equ 3200        ; parking sensor: sensor_dist under this lights the far arc (green)
+SENS_YELLOW     equ 1500        ; under this the middle arc lights too (yellow)
+SENS_RED        equ 600         ; under this the near arc lights too (red)
+SENS_BEEP       equ 250         ; under this the frame blinks red (almost touching)
 DIST_COST       equ 106
 DIST_GOAL       equ 1000
 SCORE_PER_M     equ 2
@@ -1598,6 +1716,9 @@ bmp_arrow_r db 9, 9
 bmp_hazard: 
         db 10, 11
         dw 0x0400, 0x0A00, 0x0A00, 0x1100, 0x1100, 0x2080, 0x2080, 0x4040, 0x4040, 0xFFE0
+
+sns_bc        dw 0
+pkb_txt       db "PARKING  LEVEL 2", 0
 
 ; led colours: green, then yellow, then red for the speed strip
 spd_cell_cols  db 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0E, 0x0E, 0x0E, 0x0C, 0x0C, 0x0C

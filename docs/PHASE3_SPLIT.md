@@ -109,15 +109,15 @@ Agreed rules for these variables:
 - [x] Add `%include "src/menu.asm"` in `main.asm` and agree with Zaid where the mode switch calls `draw_menu` (Part 1 of his plan).
 
 ### Part 2: Parking Controls & Reverse (`src/input.asm`)
-- [ ] Down Arrow: reverse only when `player_speed == 0` (it already sets `reverse_flag`). While it is held, `player_speed` is a small crawl speed (for example 5 km/h) and goes back to 0 when the key is released. It never brakes.
-- [ ] Up Arrow clears `reverse_flag` and drives forward again; Space brakes gradually to 0 as before.
-- [ ] In parking, limit the speed to a slow crawl (for example 0 to 20 km/h) so parking is possible.
-- [ ] Left / Right Arrow in parking set `steer_dir` (-1 left, +1 right, 0 when released). Zaid's Part 3 moves `park_x` from it.
+- [x] Down Arrow: reverse only when `player_speed == 0` (it already sets `reverse_flag`). While it is held, `player_speed` is a small crawl speed (for example 5 km/h) and goes back to 0 when the key is released. It never brakes.
+- [x] Up Arrow clears `reverse_flag` and drives forward again; Space brakes gradually to 0 as before.
+- [x] In parking, limit the speed to a slow crawl (for example 0 to 20 km/h) so parking is possible.
+- [x] Left / Right Arrow in parking set `steer_dir` (-1 left, +1 right, 0 when released). Zaid's Part 3 moves `park_x` from it.
 
 ### Part 3: Parking Sensor & Parking HUD (`src/hud.asm`)
-- [ ] `draw_parking_sensor`: a small bar under the P bay with the `SENSOR` label and three colored steps (green, yellow, red) that follow `sensor_dist`. Unlit steps are dim grey, same style as the speed and fuel LED cells (`draw_cells`). Drawn only when `game_mode = 2`.
-- [ ] Top banner in a rounded dark box with `PARKING - LEVEL 2` in the middle.
-- [ ] In parking, keep SCORE and the time bar, hide the `DIST ... / 1000 m` text, and let the speedometer show the small crawl speeds (for example `005`).
+- [x] `draw_parking_sensor`: a small bar under the P bay with the `SENSOR` label and three colored steps (green, yellow, red) that follow `sensor_dist`. Unlit steps are dim grey, same style as the speed and fuel LED cells (`draw_cells`). Drawn only when `game_mode = 2`.
+- [x] Top banner in a rounded dark box with `PARKING - LEVEL 2` in the middle.
+- [x] In parking, keep SCORE and the time bar, hide the `DIST ... / 1000 m` text, and let the speedometer show the small crawl speeds (for example `005`).
 
 ### Part 4: Success Detection, End Messages & Level Return (`src/hud.asm`, `src/pickup.asm`)
 - [ ] Success rule in `update_hud_state` (parking only): `player_speed = 0`, `park_in_bay = 1` and `park_hit = 0` at the same moment sets `game_state = 3`.

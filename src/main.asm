@@ -118,6 +118,8 @@ pk_no_esc:
     call draw_pedals
     call draw_indicators
     call draw_steering_wheel
+    call draw_parking_sensor
+    call draw_parking_banner
     call draw_banner
 
     ; 4. flip double buffer

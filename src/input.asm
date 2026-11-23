@@ -4,8 +4,15 @@
 ; uses player_speed, player_lane, game_state and collision_flag from main.asm
 
 ; set when the player holds down at speed 0, cleared as soon as up is pressed
-; nothing reads it yet, it is just here so the road code can pick it up later
+; in parking it also tells update_parking_motion to drive backwards
 reverse_flag    db 0
+
+; parking controls (Phase 3, part 2)
+; PARK_SPEED_CAP is the top speed in parking, forward and reverse (highway forward keeps 120)
+; REV_MAX_HW is the top reverse speed in highway
+; player_speed is always the size of the speed, reverse_flag tells the direction
+PARK_SPEED_CAP  equ 20
+REV_MAX_HW      equ 40
 
 ; pedal state for the hud: 1 while the key is physically held down
 ; the bios buffer only tells about presses, so the real key down / key up codes are
@@ -33,11 +40,11 @@ whl_turn        db 0
 whl_hold        db 0
 
 ; ---
-; scan_pedals: once per frame, updates pedal_acc and pedal_brk
+; scan_pedals: once per frame, updates pedal_acc, pedal_brk and whl_key
 ; the port always holds the last key event, so a state only changes when its own
 ; make or break code is the last thing that happened
 ; nothing is shown as pressed once the round is over
-; then ped_animate moves the pedals one step towards their state
+; then park_controls and ped_animate run
 ; ---
 scan_pedals:
     push ax
@@ -98,6 +105,7 @@ scp_clear:
 
 scp_done:
     call whl_update
+    call park_controls
     call ped_animate
     pop ax
     ret
@@ -123,6 +131,34 @@ wu_free:
 wu_straight:
     mov byte [whl_turn], 0
 wu_done:
+    pop ax
+    ret
+
+; ---
+; park_controls: once per frame, parking only (game_mode = 2)
+; steer_dir follows the held arrow (-1 left, +1 right, 0 none)
+; steer_dir is zero in every other mode and when the round is over
+; (reverse is done by the Down key in poll_keyboard, same as Up for forward)
+; ---
+park_controls:
+    push ax
+    mov byte [steer_dir], 0
+    cmp byte [game_mode], 2
+    jne pkc_done
+    cmp byte [game_state], 0
+    jne pkc_done
+
+    mov al, [whl_key]           ; sideways steering
+    cmp al, 1
+    jne pkc_not_left
+    mov byte [steer_dir], -1
+    jmp pkc_done
+pkc_not_left:
+    cmp al, 2
+    jne pkc_done
+    mov byte [steer_dir], 1
+
+pkc_done:
     pop ax
     ret
 
@@ -184,6 +220,7 @@ pe_done:
 ; empties the whole bios buffer every frame, so holding a key never lags behind
 ; once the round is over (victory or game over) the keys are still taken out of the
 ; buffer, but only esc does anything
+; in parking, Left / Right steer sideways through park_controls (held state), not lanes
 ; ---
 poll_keyboard:
     call scan_pedals            ; pedal pressed look for the hud
@@ -216,12 +253,27 @@ poll_key_avail:
     jmp poll_key_next
 
 key_up_accel:
-    mov byte [reverse_flag], 0  ; going forward again
+    cmp byte [reverse_flag], 0
+    je kua_forward
+    mov ax, [player_speed]      ; reversing: up slows the reverse down
+    sub ax, 5
+    jg key_set_speed
+    xor ax, ax                  ; stopped, next up goes forward
+    mov byte [reverse_flag], 0
+    jmp key_set_speed
+kua_forward:
     mov ax, [player_speed]
     add ax, 5
+    cmp byte [game_mode], 2
+    jne key_cap_hw
+    cmp ax, PARK_SPEED_CAP
+    jle key_set_speed
+    mov ax, PARK_SPEED_CAP      ; parking cap
+    jmp key_set_speed
+key_cap_hw:
     cmp ax, 120
     jle key_set_speed
-    mov ax, 120                 ; cap at 120
+    mov ax, 120                 ; highway cap
 key_set_speed:
     mov [player_speed], ax
     jmp poll_key_next
@@ -236,20 +288,47 @@ key_set_brake:
     jmp poll_key_next
 
 key_down_reverse:
-    cmp word [player_speed], 0  ; only when the car is standing still
-    jne poll_key_next
     cmp byte [collision_flag], 0 ; not in the middle of a crash
     jne poll_key_next
-    mov byte [reverse_flag], 1
+    cmp byte [reverse_flag], 0
+    jne kdr_back                ; already reversing, go faster
+    cmp word [player_speed], 0
+    jne kdr_slow                ; moving forward, down slows it
+    mov byte [reverse_flag], 1  ; standing still, start reversing
+kdr_back:
+    mov ax, [player_speed]
+    add ax, 5
+    cmp byte [game_mode], 2
+    jne kdr_cap_hw
+    cmp ax, PARK_SPEED_CAP
+    jle kdr_set
+    mov ax, PARK_SPEED_CAP      ; parking cap
+    jmp kdr_set
+kdr_cap_hw:
+    cmp ax, REV_MAX_HW
+    jle kdr_set
+    mov ax, REV_MAX_HW          ; highway reverse cap
+    jmp kdr_set
+kdr_slow:
+    mov ax, [player_speed]
+    sub ax, 5
+    jge kdr_set
+    xor ax, ax                  ; floor at 0
+kdr_set:
+    mov [player_speed], ax
     jmp poll_key_next
 
 key_left_lane:
+    cmp byte [game_mode], 2     ; parking steers sideways, no lanes
+    je poll_key_next
     cmp byte [player_lane], 0
     jle poll_key_next           ; already in the left lane
     dec byte [player_lane]
     jmp poll_key_next
 
 key_right_lane:
+    cmp byte [game_mode], 2
+    je poll_key_next
     cmp byte [player_lane], 2
     jge poll_key_next           ; already in the right lane
     inc byte [player_lane]
