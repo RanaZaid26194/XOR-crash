@@ -119,12 +119,12 @@ Agreed rules for these variables:
 - [x] Top banner in a rounded dark box with `PARKING - LEVEL 2` in the middle.
 - [x] In parking, keep SCORE and the time bar, hide the `DIST ... / 1000 m` text, and let the speedometer show the small crawl speeds (for example `005`).
 
-### Part 4: Success Detection, End Messages & Level Return (`src/hud.asm`, `src/pickup.asm`)
-- [ ] Success rule in `update_hud_state` (parking only): `player_speed = 0`, `park_in_bay = 1` and `park_hit = 0` at the same moment sets `game_state = 3`.
-- [ ] Success banner in the middle of the screen with a short message (for example `PARKED!`), the final score and `ESC TO EXIT`, same style as the VICTORY banner. The GAME OVER banner also works in parking (time or fuel reaches 0).
-- [ ] After a banner, a key press sets `game_mode = 0`, and Zaid's loop shows the menu (Part 1 of his plan).
-- [ ] Make `update_hud_state` aware of the mode: in parking, distance and score do not grow with speed and the 1000 m victory check is skipped (time and fuel still drain and still end the level).
-- [ ] Regression check: run a full Highway round from the menu (traffic, crash, fuel, time, VICTORY, GAME OVER) and switch menu -> level -> menu several times to make sure no old state is left behind (score, fuel, time, distance, pedals).
+### Part 4: Success Detection, End Messages & Level Return (`src/hud.asm`, `src/input.asm`)
+- [x] Success rule in `update_hud_state` (parking only): `player_speed = 0`, `park_in_bay = 1` and `park_hit = 0` at the same moment sets `game_state = 3`. Parking gives a bonus score on success (`PARK_BONUS` plus time and fuel left).
+- [x] Success banner in the middle of the screen with `PARKED`, the final score and `ESC TO MENU`, same style as the VICTORY banner. The GAME OVER banner also works in parking (time or fuel reaches 0).
+- [x] After a banner, Esc goes back to the menu (`game_mode = 0` through `return_to_menu`), and the loop shows the menu.
+- [x] `update_hud_state` is aware of the mode: in parking, distance does not grow with speed and the 1000 m victory check is skipped (time and fuel still drain and still end the level). Parking starts with `PARK_START_SCORE` (500) and every crash takes 50.
+- [x] Regression check: full Highway round from the menu (traffic, crash, fuel, time, VICTORY, GAME OVER) and menu -> level -> menu several times with no old state left behind.
 
 ---
 

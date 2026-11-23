@@ -1202,6 +1202,8 @@ SENS_BEEP       equ 250         ; under this the frame blinks red (almost touchi
 DIST_COST       equ 106
 DIST_GOAL       equ 1000
 SCORE_PER_M     equ 2
+PARK_START_SCORE equ 500        ; parking starts with this score, every crash costs 50 (scene.asm)
+PARK_BONUS      equ 200        ; points for parking in the bay (time and fuel left are added)
 
 ; ---
 ; update_hud_state: once per frame, called from the game loop
@@ -1262,6 +1264,10 @@ uh_fuel_loop:
     jmp uh_fuel_loop
 
 uh_dist:
+    cmp byte [game_mode], 2     ; parking has no distance, score or 1000 m goal
+    jne uh_dist_hw
+    jmp uh_park_check
+uh_dist_hw:
     ; distance, same idea as the fuel: speed times ticks, one meter per DIST_COST
     mov ax, [player_speed]
     mul word [hud_dt]
@@ -1281,6 +1287,24 @@ uh_check_end:
     cmp word [distance_m], DIST_GOAL
     jb uh_check_over
     mov byte [game_state], 1
+    jmp uh_stop
+
+uh_park_check:
+    ; parking success first, so parking on the last drop of fuel or the last second still wins
+    ; stopped, whole car in the bay and not touching anything = parked (game_state 3)
+    cmp word [player_speed], 0
+    jne uh_check_over
+    cmp byte [park_in_bay], 0
+    je uh_check_over
+    cmp byte [park_hit], 0
+    jne uh_check_over
+    mov byte [game_state], 3
+    ; bonus for parking: a fixed part plus 2 points for every percent of time and fuel left
+    mov ax, [time_remaining]
+    add ax, [fuel_level]
+    add ax, ax
+    add ax, PARK_BONUS
+    add [player_score], ax
     jmp uh_stop
 uh_check_over:
     cmp word [fuel_level], 0
@@ -1418,9 +1442,10 @@ tf_done:
 
 ; ---
 ; draw_banner: end of round box in the middle of the screen, drawn last in the frame
-; game_state 1 = VICTORY (green border), 2 = GAME OVER (red border), 0 = nothing
+; game_state 1 = VICTORY (green border), 2 = GAME OVER (red border), 3 = PARKED (green border),
+; 0 = nothing
 ; box x 70..249, y 48..123: 3 px border, black inside
-; title, then SCORE with the final score, then ESC TO EXIT
+; title, then SCORE with the final score, then ESC TO MENU
 ; ---
 draw_banner:
     cmp byte [game_state], 0
@@ -1433,6 +1458,10 @@ bn_active:
     mov word [bn_tx], 132
     mov word [bn_col], 0x0A     ; green
     cmp byte [game_state], 1
+    je bn_draw
+    mov word [bn_title], bn_parked_txt
+    mov word [bn_tx], 136
+    cmp byte [game_state], 3    ; parked is green as well
     je bn_draw
     mov word [bn_title], bn_over_txt
     mov word [bn_tx], 124
@@ -1475,8 +1504,8 @@ bn_draw:
     mov dx, 0x0E
     call draw_string
 
-    ; only esc works now
-    mov si, bn_esc_txt
+    ; only esc works now, it goes back to the menu
+    mov si, bn_key_txt
     mov ax, 116
     mov bx, 104
     mov dx, 0x0F
@@ -1565,6 +1594,10 @@ reset_hud_state:
     mov word [fuel_level], 100
     mov word [time_remaining], 100
     mov word [player_score], 0
+    cmp byte [game_mode], 2
+    jne rhs_score_set
+    mov word [player_score], PARK_START_SCORE   ; parking starts with points, crashes take them away
+rhs_score_set:
     mov word [distance_m], 0
     mov byte [game_state], 0
     mov byte [reverse_flag], 0
@@ -1641,7 +1674,8 @@ bn_victory_txt db "VICTORY", 0
 bn_over_txt    db "GAME OVER", 0
 bn_score_lbl   db "SCORE", 0
 bn_score_txt   db "0000", 0
-bn_esc_txt     db "ESC TO EXIT", 0
+bn_parked_txt  db "PARKED", 0
+bn_key_txt     db "ESC TO MENU", 0
 bn_title dw 0
 bn_tx    dw 0
 bn_col   dw 0

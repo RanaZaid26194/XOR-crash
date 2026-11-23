@@ -218,8 +218,8 @@ pe_done:
 ; ---
 ; non-blocking keyboard polling
 ; empties the whole bios buffer every frame, so holding a key never lags behind
-; once the round is over (victory or game over) the keys are still taken out of the
-; buffer, but only esc does anything
+; once the round is over (victory, game over or parked) the keys are still taken out of the
+; buffer, but only esc does anything (carry set, the main loop returns to the menu)
 ; in parking, Left / Right steer sideways through park_controls (held state), not lanes
 ; ---
 poll_keyboard:
@@ -237,7 +237,7 @@ poll_key_avail:
     cmp al, 27                  ; esc always works
     je poll_key_esc
 
-    cmp byte [game_state], 0    ; round is over, throw the key away
+    cmp byte [game_state], 0    ; round is over, throw the key away (only esc works)
     jne poll_key_next
 
     cmp ah, 0x48                ; up arrow: accelerate
