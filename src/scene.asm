@@ -2136,11 +2136,652 @@ rws_done:
     pop cx
     ret
 
+; =================================================================
+; Phase 3, Part 2: Parking Lot Scene (Zaid)
+; =================================================================
+
+; Parked car color palettes (col, hi, sh, tl, tc)
+park_car1_pal:  dw 0x1B, 0x1F, 0x14, 0x28, 0x0C     ; Silver / Gray
+park_car2_pal:  dw 0x20, 0x09, 0x01, 0x28, 0x0C     ; Dark Blue
+park_car3_pal:  dw 0x28, 0x40, 0x04, 0x0C, 0x0F     ; Red
+
 ; ---
-; draw_parking_scene: Part 2 placeholder (lot, parked cars, cones, P bay)
+; park_project: projects 3D world (X, Z) to 2D screen (x, y) and depth scale t
+; input:  AX = X_world (-32768..32767), BX = Z_world
+; output: CF set if clipped (behind camera or beyond horizon)
+;         AX = screen_x (160 + x_rel * t / 1152)
+;         BX = t (scale factor, 48..143)
+;         DX = screen_y (row on screen = 32 + t)
+; ---
+park_project:
+    push cx
+    push si
+    push di
+
+    sub bx, [cs:park_z]         ; relative z to player
+    cmp bx, TRAFFIC_Z_NEAR
+    jb pp_clip                  ; under bonnet / behind camera
+    cmp bx, TRAFFIC_Z_FAR
+    ja pp_clip                  ; beyond horizon
+
+    mov si, ax                  ; save X_world in si
+
+    ; t = 2000000 / z_rel
+    mov dx, 0x001E
+    mov ax, 0x8480
+    div bx                      ; ax = t
+    mov di, ax                  ; di = t
+
+    ; x_rel = X_world - park_x
+    mov ax, si
+    sub ax, [cs:park_x]         ; ax = x_rel
+
+    ; screen_x = 160 + (x_rel * t) / 1152
+    imul di                     ; dx:ax = x_rel * t
+    mov bx, 1152
+    idiv bx                     ; ax = pixel offset from center
+    add ax, 160                 ; ax = screen_x
+
+    ; screen_y = 32 + t
+    mov dx, di
+    add dx, 32
+    mov bx, di                  ; bx = t
+
+    clc
+    pop di
+    pop si
+    pop cx
+    ret
+
+pp_clip:
+    stc
+    pop di
+    pop si
+    pop cx
+    ret
+
+; ---
+; park_draw_car: draws a parked car at world (AX, BX) using color palette in SI
+; ---
+park_draw_car:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+    push es
+
+    call park_project
+    jnc pdc_vis
+    jmp pdc_ret
+pdc_vis:
+    mov [cs:tc_t], bx
+    mov [cs:tc_xm], ax
+    mov [cs:tc_y], dx
+
+    ; copy colors
+    mov ax, [cs:si]
+    mov [cs:tc_col], ax
+    mov ax, [cs:si + 2]
+    mov [cs:tc_hi], ax
+    mov ax, [cs:si + 4]
+    mov [cs:tc_sh], ax
+    mov ax, [cs:si + 6]
+    mov [cs:tc_tl], ax
+    mov ax, [cs:si + 8]
+    mov [cs:tc_tc], ax
+
+    ; compute body geometry from tc_t and tc_xm
+    mov ax, [cs:tc_t]
+    mulc 11
+    divc 36
+    mov [cs:tc_w], ax
+
+    mulc 5
+    divc 8
+    mov [cs:tc_h], ax
+
+    mov ax, [cs:tc_w]
+    shr ax, 1
+    mov bx, [cs:tc_xm]
+    sub bx, ax
+    mov [cs:tc_xl], bx
+
+    mov ax, [cs:tc_y]
+    sub ax, [cs:tc_h]
+    mov [cs:tc_yt], ax
+
+    mov ax, [cs:tc_h]
+    add ax, ax
+    divc 5
+    mov [cs:tc_hc], ax
+    add ax, [cs:tc_yt]
+    mov [cs:tc_y0], ax
+
+    mov ax, [cs:tc_h]
+    divc 5
+    mov bx, 2
+    call tc_atleast
+    mov [cs:tc_th], ax
+    mov ax, [cs:tc_w]
+    divc 9
+    mov bx, 2
+    call tc_atleast
+    mov [cs:tc_tw], ax
+
+    mov ax, [cs:tc_h]
+    sub ax, [cs:tc_hc]
+    mov cx, ax
+    mov ax, [cs:tc_th]
+    shr ax, 1
+    sub cx, ax
+    mov [cs:tc_bh], cx
+
+    mov ax, [cs:tc_h]
+    sub ax, [cs:tc_hc]
+    divc 4
+    mov bx, 1
+    call tc_atleast
+    mov [cs:tc_bump], ax
+
+    mov ax, [cs:tc_w]
+    mulc 3
+    shr ax, 1
+    shr ax, 1
+    mov [cs:tc_cw], ax
+    shr ax, 1
+    mov bx, [cs:tc_xm]
+    sub bx, ax
+    mov [cs:tc_cx], bx
+
+    mov ax, [cs:tc_w]
+    divc 6
+    mov bx, 2
+    call tc_atleast
+    mov [cs:tc_tlw], ax
+    mov ax, [cs:tc_h]
+    sub ax, [cs:tc_hc]
+    divc 3
+    mov bx, 1
+    call tc_atleast
+    mov [cs:tc_tlh], ax
+
+    mov ax, [cs:tc_w]
+    divc 5
+    mov bx, 3
+    call tc_atleast
+    mov [cs:tc_pw], ax
+    mov ax, [cs:tc_h]
+    divc 9
+    mov bx, 1
+    call tc_atleast
+    mov [cs:tc_ph], ax
+
+    mov ax, [cs:tc_cw]
+    divc 8
+    mov bx, 1
+    call tc_atleast
+    mov cx, ax
+    add ax, [cs:tc_cx]
+    mov [cs:tc_gx], ax
+    mov ax, [cs:tc_cw]
+    sub ax, cx
+    sub ax, cx
+    mov [cs:tc_gw], ax
+
+    mov ax, [cs:tc_yt]
+    mov cx, [cs:tc_hc]
+    cmp cx, 5
+    jl pdc_sm_glass
+    add ax, 2
+    sub cx, 3
+    jmp pdc_gl_set
+pdc_sm_glass:
+    inc ax
+    sub cx, 2
+pdc_gl_set:
+    mov [cs:tc_gy], ax
+    mov [cs:tc_gh], cx
+
+    ; render with existing tc_paint routines
+    call tc_paint_body
+    call tc_paint_cabin
+    call tc_paint_lights
+    call tc_paint_tires
+
+pdc_ret:
+    pop es
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; park_draw_cone: draws a 3D traffic cone at world (AX, BX)
+; everything lives in cn_* memory variables, tc_fill keeps all registers
+; ---
+cn_x    dw 0                    ; screen x of the middle
+cn_y    dw 0                    ; ground row
+cn_t    dw 0
+cn_w    dw 0                    ; base width
+cn_h    dw 0                    ; height in rows
+cn_xl   dw 0                    ; left edge of the base
+cn_s0   dw 0                    ; first stripe row (counted from the bottom)
+cn_s1   dw 0                    ; row after the stripe
+cn_i    dw 0
+
+park_draw_cone:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+
+    call park_project
+    jnc pcn_vis
+    jmp pcn_ret
+pcn_vis:
+    mov [cs:cn_x], ax
+    mov [cs:cn_y], dx
+    mov [cs:cn_t], bx
+
+    mov ax, [cs:cn_t]           ; height = t / 6, at least 6
+    divc 6
+    mov bx, 6
+    call tc_atleast
+    mov [cs:cn_h], ax
+
+    mov ax, [cs:cn_t]           ; base width = t / 8, at least 5
+    divc 8
+    mov bx, 5
+    call tc_atleast
+    mov [cs:cn_w], ax
+
+    mov ax, [cs:cn_h]           ; white stripe on the middle third
+    divc 3
+    mov [cs:cn_s0], ax
+    add ax, ax
+    mov [cs:cn_s1], ax
+
+    mov ax, [cs:cn_w]           ; left edge of the base
+    shr ax, 1
+    mov bx, [cs:cn_x]
+    sub bx, ax
+    mov [cs:cn_xl], bx
+
+    ; ground shadow, one pixel wider on each side
+    mov ax, [cs:cn_xl]
+    dec ax
+    mov bx, [cs:cn_y]
+    dec bx
+    mov cx, [cs:cn_w]
+    add cx, 2
+    mov dx, 1
+    mov si, 0x15
+    call tc_fill
+
+    ; black base plate, 2 rows
+    mov ax, [cs:cn_xl]
+    mov bx, [cs:cn_y]
+    sub bx, 2
+    mov cx, [cs:cn_w]
+    mov dx, 2
+    xor si, si
+    call tc_fill
+
+    ; tapered body, one row at a time from the bottom up
+    mov word [cs:cn_i], 0
+pcn_loop:
+    mov ax, [cs:cn_i]
+    cmp ax, [cs:cn_h]
+    jl pcn_row
+    jmp pcn_ret
+pcn_row:
+    mul word [cs:cn_w]          ; dx:ax = i * w (dx = 0)
+    div word [cs:cn_h]          ; ax = i * w / h
+    mov cx, [cs:cn_w]
+    sub cx, ax                  ; row width
+    cmp cx, 2
+    jge pcn_w_ok
+    mov cx, 2
+pcn_w_ok:
+    mov ax, cx
+    shr ax, 1
+    mov bx, [cs:cn_x]
+    sub bx, ax
+    mov ax, bx                  ; ax = row left edge
+    mov bx, [cs:cn_y]
+    sub bx, 3
+    sub bx, [cs:cn_i]           ; bx = row
+    mov si, 0xF9                ; orange
+    mov dx, [cs:cn_i]
+    cmp dx, [cs:cn_s0]
+    jb pcn_paint
+    cmp dx, [cs:cn_s1]
+    jae pcn_paint
+    mov si, 0x0F                ; white band
+pcn_paint:
+    mov dx, 1
+    call tc_fill
+    inc word [cs:cn_i]
+    jmp pcn_loop
+
+pcn_ret:
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; park_draw_bay: green bay outline and the white P
+; bay world bounds: X -300..+300, Z 19500..25500
+; the side lines are projected row by row (x = 160 + (X - park_x) * t / 1152, y = 32 + t),
+; so they stay exact however the car moves, and a clipped end just loses its cross line
+; ---
+BAY_Z_FRONT     equ 19500
+BAY_Z_BACK      equ 25500
+BAY_COLOR       equ 0x0A
+
+pk_tb       dw 0                ; t of the far end (first row)
+pk_tf       dw 0                ; t of the near end (last row)
+pk_xl       dw 0
+pk_xr       dw 0
+pk_back_vis db 0
+pk_front_vis db 0
+p_let_x0    dw 0
+p_let_y0    dw 0
+p_let_w     dw 0
+p_let_h     dw 0
+
+; in: di = t, out: pk_xl / pk_xr = screen x of the left / right bay edge
+pdb_calc:
+    push ax
+    push cx
+    push dx
+    mov cx, 1152
+    mov ax, -300
+    sub ax, [cs:park_x]
+    imul di
+    idiv cx
+    add ax, 160
+    mov [cs:pk_xl], ax
+    mov ax, 300
+    sub ax, [cs:park_x]
+    imul di
+    idiv cx
+    add ax, 160
+    mov [cs:pk_xr], ax
+    pop dx
+    pop cx
+    pop ax
+    ret
+
+; in: di = t, draws a 2 row cross line over the full bay width
+pdb_cross:
+    call pdb_calc
+    mov ax, [cs:pk_xl]
+    mov bx, di
+    add bx, 32
+    mov cx, [cs:pk_xr]
+    sub cx, ax
+    mov dx, 2
+    mov si, BAY_COLOR
+    call tc_fill
+    ret
+
+; in: ax = 2000000 / ax (z -> t), z must be at least 13900
+pk_z_to_t:
+    push dx
+    push bx
+    mov bx, ax
+    mov dx, 0x001E
+    mov ax, 0x8480
+    div bx
+    pop bx
+    pop dx
+    ret
+
+park_draw_bay:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+
+    mov byte [cs:pk_back_vis], 0
+    mov byte [cs:pk_front_vis], 0
+
+    ; far end
+    mov ax, BAY_Z_BACK
+    sub ax, [cs:park_z]
+    jb pdb_early                ; car is past the bay
+    cmp ax, TRAFFIC_Z_NEAR
+    jb pdb_early                ; bay is under the hood
+    cmp ax, TRAFFIC_Z_FAR
+    ja pdb_back_far
+    call pk_z_to_t
+    mov [cs:pk_tb], ax
+    mov byte [cs:pk_back_vis], 1
+    jmp pdb_front
+pdb_early:
+    jmp pdb_ret                 ; short hop so the jb above stays inside 8086 range
+pdb_back_far:
+    mov word [cs:pk_tb], 50     ; bay runs on past the horizon
+
+pdb_front:
+    mov ax, BAY_Z_FRONT
+    sub ax, [cs:park_z]
+    jb pdb_front_near
+    cmp ax, TRAFFIC_Z_NEAR
+    jb pdb_front_near
+    cmp ax, TRAFFIC_Z_FAR
+    ja pdb_gone                 ; the whole bay is behind the horizon
+    call pk_z_to_t
+    mov [cs:pk_tf], ax
+    mov byte [cs:pk_front_vis], 1
+    jmp pdb_sides
+pdb_front_near:
+    mov word [cs:pk_tf], 143    ; near end is under the hood, sides run to the last row
+
+pdb_sides:
+    mov di, [cs:pk_tb]
+pdb_side_loop:
+    cmp di, [cs:pk_tf]
+    jle pdb_side_row
+    jmp pdb_ends
+pdb_side_row:
+    call pdb_calc
+    mov bx, di
+    add bx, 32
+    mov ax, [cs:pk_xl]
+    mov cx, 2
+    mov dx, 1
+    mov si, BAY_COLOR
+    call tc_fill
+    mov ax, [cs:pk_xr]
+    sub ax, 2
+    call tc_fill                ; same bx, cx, dx, si
+    inc di
+    jmp pdb_side_loop
+
+pdb_ends:
+    cmp byte [cs:pk_back_vis], 0
+    je pdb_no_back
+    mov di, [cs:pk_tb]
+    call pdb_cross
+pdb_no_back:
+    cmp byte [cs:pk_front_vis], 0
+    je pdb_no_front
+    mov di, [cs:pk_tf]
+    call pdb_cross
+pdb_no_front:
+
+    ; the P, centered in the bay at Z = 22500, drawn upright on the asphalt
+    mov ax, 0
+    mov bx, 22500
+    call park_project
+    jnc pdb_p_vis
+pdb_gone:
+    jmp pdb_ret
+pdb_p_vis:
+    mov si, ax                  ; middle x
+    mov di, dx                  ; base row
+
+    mov ax, bx                  ; height = t / 8, at least 8
+    divc 8
+    mov bx, 8
+    call tc_atleast
+    mov [cs:p_let_h], ax
+
+    add ax, ax                  ; width = 2 h / 3, at least 6
+    divc 3
+    mov bx, 6
+    call tc_atleast
+    mov [cs:p_let_w], ax
+
+    shr ax, 1
+    mov bx, si
+    sub bx, ax
+    mov [cs:p_let_x0], bx
+    mov ax, di
+    sub ax, [cs:p_let_h]
+    mov [cs:p_let_y0], ax
+
+    ; stem
+    mov ax, [cs:p_let_x0]
+    mov bx, [cs:p_let_y0]
+    mov cx, 2
+    mov dx, [cs:p_let_h]
+    mov si, 0x0F
+    call tc_fill
+    ; top bar
+    mov cx, [cs:p_let_w]
+    mov dx, 2
+    call tc_fill
+    ; middle bar
+    mov dx, [cs:p_let_h]
+    shr dx, 1
+    add bx, dx
+    mov dx, 2
+    call tc_fill
+    ; right side of the loop
+    mov ax, [cs:p_let_x0]
+    add ax, [cs:p_let_w]
+    sub ax, 2
+    mov bx, [cs:p_let_y0]
+    mov cx, 2
+    mov dx, [cs:p_let_h]
+    shr dx, 1
+    add dx, 2
+    call tc_fill
+
+pdb_ret:
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; draw_parking_scene: renders complete 3D parking lot with perspective objects
 ; ---
 draw_parking_scene:
-    call draw_road_lanes        ; temporary lot backdrop until Part 2
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+    push es
+
+    mov es, [cs:back_seg]       ; back buffer
+    cld
+
+    ; 1. Sky: rows 0 to 67 in sky blue (color 0x4D)
+    xor di, di
+    mov ax, 0x4D4D
+    mov cx, 10880               ; 68 * 320 / 2 words
+    rep stosw
+
+    ; 2. Horizon haze: rows 68 to 75
+    mov al, 0xEA
+dps_haze_loop:
+    mov ah, al
+    mov cx, 160
+    rep stosw
+    inc al
+    cmp al, 0xF2
+    jb dps_haze_loop
+
+    ; 3. Distant tree line / lot wall: rows 76 to 79 (dark green)
+    mov ax, 0x0202
+    mov cx, 640                 ; 4 * 320 / 2 words
+    rep stosw
+
+    ; 4. Parking lot asphalt: rows 80 to 199 (color 0x19)
+    mov ax, 0x1919
+    mov cx, 19200               ; 120 * 320 / 2 words
+    rep stosw
+
+    ; 5. Ground line markings & P-Bay
+    call park_draw_bay
+
+    ; 6. Parked Cars (ordered far to near for correct occlusion)
+    ; Far red car (X=0, Z=32000)
+    mov ax, 0
+    mov bx, 32000
+    mov si, park_car3_pal
+    call park_draw_car
+
+    ; Left silver car (X=-640, Z=22000)
+    mov ax, -640
+    mov bx, 22000
+    mov si, park_car1_pal
+    call park_draw_car
+
+    ; Right dark blue car (X=640, Z=22000)
+    mov ax, 640
+    mov bx, 22000
+    mov si, park_car2_pal
+    call park_draw_car
+
+    ; 7. Traffic Cones at the front corners of the P-Bay (nearer than cars)
+    ; Left cone (X=-300, Z=19500)
+    mov ax, -300
+    mov bx, 19500
+    call park_draw_cone
+
+    ; Right cone (X=300, Z=19500)
+    mov ax, 300
+    mov bx, 19500
+    call park_draw_cone
+
+    pop es
+    pop bp
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
     ret
 
 ; ---
@@ -2154,4 +2795,3 @@ update_parking_motion:
 ; ---
 check_parking_collision:
     ret
-

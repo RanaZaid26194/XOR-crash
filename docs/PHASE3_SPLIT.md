@@ -81,11 +81,11 @@ Agreed rules for these variables:
 - [x] Esc in the menu exits to DOS, Esc inside a level goes back to the menu.
 
 ### Part 2: Parking Lot Scene (`src/scene.asm`)
-- [ ] Draw the lot background: sky, grey asphalt with painted lines.
-- [ ] Draw two or three parked cars at fixed places, reusing the traffic car drawing (`tc_*`) with new colors.
-- [ ] Draw two traffic cones (orange body with a white stripe) at fixed places.
-- [ ] Draw the P bay as a green rectangle with a white `P`, between the cones.
-- [ ] Scale everything with distance like the highway cars, so objects grow as the car drives toward them. Bonnet and dashboard stay as they are (`draw_bonnet`).
+- [x] Draw the lot background: sky, grey asphalt with painted lines.
+- [x] Draw two or three parked cars at fixed places, reusing the traffic car drawing (`tc_*`) with new colors.
+- [x] Draw two traffic cones (orange body with a white stripe) at fixed places.
+- [x] Draw the P bay as a green rectangle with a white `P`, between the cones.
+- [x] Scale everything with distance like the highway cars, so objects grow as the car drives toward them. Bonnet and dashboard stay as they are (`draw_bonnet`).
 
 ### Part 3: Parking Motion & Camera (`src/scene.asm`)
 - [ ] Move the car through the lot slowly: forward when speed is above 0, backward when `reverse_flag = 1`. Update `park_z`.
