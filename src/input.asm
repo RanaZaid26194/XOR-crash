@@ -200,3 +200,63 @@ poll_key_done:
     pop ax
     clc
     ret
+
+; ---
+; poll_menu_keys: called every frame while the menu is on screen (game_mode = 0)
+; 1 = highway, 2 = parking, both start a fresh level through reset_level (main.asm)
+; every other key is thrown away, esc comes back with carry set so the caller can exit
+; the buffer is emptied fully so a key pressed in the menu never leaks into the level
+; ---
+poll_menu_keys:
+    push ax
+pmk_next:
+    mov ah, 0x01                ; anything waiting?
+    int 0x16
+    jz pmk_done                 ; buffer is empty
+    mov ah, 0x00                ; take it out
+    int 0x16
+
+    cmp al, 27                  ; esc
+    je pmk_esc
+    cmp al, '1'
+    je pmk_highway
+    cmp al, '2'
+    je pmk_parking
+    jmp pmk_next                ; anything else, ignore
+
+pmk_highway:
+    mov byte [game_mode], 1
+    jmp pmk_start
+pmk_parking:
+    mov byte [game_mode], 2
+pmk_start:
+    call mn_leave               ; give the world variables back
+    call reset_level            ; fresh world and fresh hud
+    call pmk_flush              ; drop whatever is left in the buffer
+    pop ax
+    clc
+    ret
+
+pmk_esc:
+    pop ax
+    stc
+    ret
+
+pmk_done:
+    pop ax
+    clc
+    ret
+
+; throws away every key still sitting in the bios buffer
+pmk_flush:
+    push ax
+pmf_loop:
+    mov ah, 0x01
+    int 0x16
+    jz pmf_done
+    mov ah, 0x00
+    int 0x16
+    jmp pmf_loop
+pmf_done:
+    pop ax
+    ret

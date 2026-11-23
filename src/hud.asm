@@ -1277,6 +1277,59 @@ ui_done:
     pop ax
     ret
 
+; ---
+; reset_hud_state: puts every hud and rules variable back to its start value
+; reset_level (main.asm) calls it each time a level starts, so nothing from the
+; last round is left over (score, fuel, time, distance, pedals, indicators, fuel cans)
+; ---
+reset_hud_state:
+    push ax
+    push es
+
+    mov word [fuel_level], 100
+    mov word [time_remaining], 100
+    mov word [player_score], 0
+    mov word [distance_m], 0
+    mov byte [game_state], 0
+    mov byte [reverse_flag], 0
+
+    ; the little counters that add up between frames
+    mov word [fuel_acc], 0
+    mov word [time_tick], 0
+    mov word [dist_acc], 0
+    mov word [hud_dt], 0
+
+    ; start the tick clock from now, or the first frame sees a huge gap
+    mov ax, 0x0040
+    mov es, ax
+    mov ax, [es:0x006C]
+    mov [hud_last_tick], ax
+
+    mov word [fuel_cost], FP_COST_0
+
+    ; pedals
+    mov byte [pedal_acc], 0
+    mov byte [pedal_brk], 0
+    mov byte [pedal_acc_pos], 0
+    mov byte [pedal_brk_pos], 0
+
+    ; indicators, the car starts in the middle lane
+    mov byte [ind_state], 0
+    mov word [ind_timer], 0
+    mov byte [ind_side], 0
+    mov byte [ind_prev_lane], 1
+
+    ; fuel cans
+    mov byte [fp_active], 0
+    mov word [fp_wait], FP_WAIT_FIRST
+    mov byte [fp_idx], 0
+    mov byte [fp_streak], 0
+    mov byte [fp_flash], 0
+
+    pop es
+    pop ax
+    ret
+
 ; steering wheel rects
 whl_spokes dw 262, 175, 29, 8, 0x14     ; left spoke
            dw 294, 186, 11, 14, 0x14    ; bottom spoke

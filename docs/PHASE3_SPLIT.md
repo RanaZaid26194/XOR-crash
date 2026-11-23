@@ -103,10 +103,10 @@ Agreed rules for these variables:
 ## 5. Ahsan's Implementation Plan (4 Parts)
 
 ### Part 1: Start Menu (`src/menu.asm`, `src/input.asm`)
-- [ ] New `draw_menu`: orange themed screen with the game name, `1  HIGHWAY` and `2  PARKING` (uses `draw_string` from `font.asm`).
-- [ ] `poll_menu_keys`: key `1` sets `game_mode = 1`, key `2` sets `game_mode = 2`, then calls Zaid's `reset_level`. These two keys do nothing outside the menu.
-- [ ] `reset_hud_state`: puts the HUD and rules variables back to their start values (fuel 100, time 100, score 0, distance 0, accumulators, `game_state`, `reverse_flag`, pedals, fuel can state). Zaid's `reset_level` calls it.
-- [ ] Add `%include "src/menu.asm"` in `main.asm` and agree with Zaid where the mode switch calls `draw_menu` (Part 1 of his plan).
+- [x] New `draw_menu`: menu screen drawn over the real highway scene with the game name `XOR CRASH`, `1  HIGHWAY` and `2  PARKING` (uses `draw_string` from `font.asm`).
+- [x] `poll_menu_keys`: key `1` sets `game_mode = 1`, key `2` sets `game_mode = 2`, then calls Zaid's `reset_level`. These two keys do nothing outside the menu.
+- [x] `reset_hud_state`: puts the HUD and rules variables back to their start values (fuel 100, time 100, score 0, distance 0, accumulators, `game_state`, `reverse_flag`, pedals, fuel can state). Zaid's `reset_level` calls it.
+- [x] Add `%include "src/menu.asm"` in `main.asm` and agree with Zaid where the mode switch calls `draw_menu` (Part 1 of his plan).
 
 ### Part 2: Parking Controls & Reverse (`src/input.asm`)
 - [ ] Down Arrow: reverse only when `player_speed == 0` (it already sets `reverse_flag`). While it is held, `player_speed` is a small crawl speed (for example 5 km/h) and goes back to 0 when the key is released. It never brakes.

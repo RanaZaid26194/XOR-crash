@@ -28,7 +28,30 @@ start:
     call init_palette
     call init_road_depth        ; one time depth table for the lane dashes
 
+; ---
+; TEMP: only here so I can test the menu before Zaid pushes his part
+; delete this whole block (game_mode, reset_level, and the menu check at the top of the
+; loop) when his main.asm with the real mode switch comes in
+; ---
+game_mode           db 0        ; 0 = menu, 1 = highway, 2 = parking
+
+reset_level:
+    mov word [player_speed], 78
+    mov byte [player_lane], 1
+    mov byte [collision_flag], 0
+    call reset_hud_state
+    ret
+
 game_loop:
+    cmp byte [game_mode], 0     ; TEMP menu check
+    jne gl_play
+    call draw_menu
+    call poll_menu_keys
+    jc game_exit                ; esc in the menu leaves the game
+    call present
+    jmp game_loop
+gl_play:
+
     ; 1. non-blocking keyboard input
     call poll_keyboard
     jc game_exit                ; carry set means esc was pressed
@@ -101,3 +124,4 @@ vsync_wait_start:
 %include "src/scene.asm"
 %include "src/pickup.asm"
 %include "src/hud.asm"
+%include "src/menu.asm"
