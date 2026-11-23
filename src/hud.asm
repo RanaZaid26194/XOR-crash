@@ -40,13 +40,145 @@ dsc_go:
     jmp dsc_loop
 dsc_done:
 
-    ; "Time" label, small (tiny font, 5 px tall), own row under SCORE,
-    ; sits right above Zaid's time bar, black outline like the other text
-    mov si, dsc_time_txt
-    mov ax, 3
-    mov bx, 13
-    mov dx, 0x0F
-    call draw_tiny_outlined
+    ; digital countdown number sitting right above the time bar (Concept B)
+    call draw_countdown_number
+
+    popa
+    ret
+
+; ---
+; draw_countdown_number: 2-digit digital countdown (Concept B)
+; located above time bar at x=2..8, y=16..20 (centerline x=5)
+; 3x5 digits with 1px black outline for contrast against sky
+; yellow 0x0E when >= 20, flashes alert red 0x0C when < 20
+; ---
+draw_countdown_number:
+    pusha
+
+    ; determine color: yellow 0x0E, or blinking red 0x0C when < 20
+    mov si, 0x0E                ; bright yellow
+    cmp word [time_remaining], 20
+    jae dcn_color_ok
+    test byte [hud_last_tick], 2
+    jz dcn_color_ok
+    mov si, 0x0C                ; pulsing alert red
+dcn_color_ok:
+    mov [dcn_col], si
+
+    ; get tens and units digits (capped at 99)
+    mov ax, [time_remaining]
+    cmp ax, 99
+    jbe dcn_cap_ok
+    mov ax, 99
+dcn_cap_ok:
+    mov bl, 10
+    div bl                      ; al = tens, ah = units
+    mov [dcn_tens], al
+    mov [dcn_ones], ah
+
+    ; 1. draw black outline at 4 neighbor offsets (x-1, x+1, y-1, y+1)
+    xor si, si                  ; black 0x00
+
+    mov al, [dcn_tens]
+    mov bx, 16
+    mov cx, 1
+    call dcn_glyph_3x5          ; (1, 16)
+    mov al, [dcn_tens]
+    mov cx, 3
+    call dcn_glyph_3x5          ; (3, 16)
+    mov al, [dcn_tens]
+    mov bx, 15
+    mov cx, 2
+    call dcn_glyph_3x5          ; (2, 15)
+    mov al, [dcn_tens]
+    mov bx, 17
+    mov cx, 2
+    call dcn_glyph_3x5          ; (2, 17)
+
+    mov al, [dcn_ones]
+    mov bx, 16
+    mov cx, 5
+    call dcn_glyph_3x5          ; (5, 16)
+    mov al, [dcn_ones]
+    mov cx, 7
+    call dcn_glyph_3x5          ; (7, 16)
+    mov al, [dcn_ones]
+    mov bx, 15
+    mov cx, 6
+    call dcn_glyph_3x5          ; (6, 15)
+    mov al, [dcn_ones]
+    mov bx, 17
+    mov cx, 6
+    call dcn_glyph_3x5          ; (6, 17)
+
+    ; 2. draw main digits in color at (2, 16) and (6, 16)
+    mov si, [dcn_col]
+    mov al, [dcn_tens]
+    mov bx, 16
+    mov cx, 2
+    call dcn_glyph_3x5
+
+    mov al, [dcn_ones]
+    mov bx, 16
+    mov cx, 6
+    call dcn_glyph_3x5
+
+    popa
+    ret
+
+; helper: draws one 3x5 digit from dcn_font table
+; al = digit (0..9), cx = x, bx = y, si = color
+dcn_glyph_3x5:
+    pusha
+    xor ah, ah
+    mov di, ax
+    shl di, 1
+    shl di, 1
+    add di, ax                  ; di = digit * 5
+    add di, dcn_font
+    mov bp, 5                   ; 5 rows
+dcn_row_loop:
+    mov dl, [cs:di]             ; 3 bits in bits 2, 1, 0
+    test dl, 100b
+    jz dcn_c1_skip
+    mov ax, cx
+    call put_pixel
+dcn_c1_skip:
+    test dl, 010b
+    jz dcn_c2_skip
+    mov ax, cx
+    inc ax
+    call put_pixel
+dcn_c2_skip:
+    test dl, 001b
+    jz dcn_c3_skip
+    mov ax, cx
+    add ax, 2
+    call put_pixel
+dcn_c3_skip:
+    inc di
+    inc bx                      ; next row down
+    dec bp
+    jnz dcn_row_loop
+    popa
+    ret
+
+dcn_tens db 0
+dcn_ones db 0
+dcn_col  dw 0
+
+; 5 rows per digit (3 columns = bits 2, 1, 0)
+dcn_font:
+    db 111b, 101b, 101b, 101b, 111b ; 0
+    db 010b, 110b, 010b, 010b, 111b ; 1
+    db 111b, 001b, 111b, 100b, 111b ; 2
+    db 111b, 001b, 111b, 001b, 111b ; 3
+    db 101b, 101b, 111b, 001b, 001b ; 4
+    db 111b, 100b, 111b, 001b, 111b ; 5
+    db 111b, 100b, 111b, 101b, 111b ; 6
+    db 111b, 001b, 010b, 010b, 010b ; 7
+    db 111b, 101b, 111b, 101b, 111b ; 8
+    db 111b, 101b, 111b, 001b, 111b ; 9
 
     popa
     ret
@@ -570,6 +702,95 @@ whl_set_angle:
 wsa_done:
     pop ax
     ret
+
+; ---
+; Element 10: gear box indicator (Dr. Driving Bonus 1)
+; located at bottom-left (x=10, y=139, w=17, h=22), directly above brake pedal
+; shows [D] (Drive) on top and [R] (Reverse) below, driven by reverse_flag (0 = D, 1 = R)
+; active gear lights up with an illuminated colored badge; inactive gear is dim
+; ---
+draw_gear_box:
+    ; only display gear box in parking mode (game_mode = 2)
+    cmp byte [game_mode], 2
+    je gb_run
+    ret
+gb_run:
+    pusha
+
+    ; 1. outer bezel & dark cavity (matches the other dashboard panels)
+    mov ax, 10
+    mov bx, 139
+    mov cx, 17
+    mov dx, 22
+    call draw_panel
+
+    ; 2. center separator groove between D and R slots
+    mov ax, 11
+    mov bx, 149
+    mov cx, 15
+    mov dx, 1
+    mov si, 0x16                ; dark cockpit gray divider
+    call fill_rect
+
+    ; 3. check reverse_flag (0 = Drive, 1 = Reverse)
+    cmp byte [reverse_flag], 0
+    jne gb_reverse
+
+gb_drive:
+    ; --- D is ACTIVE, R is INACTIVE ---
+    ; D active pill background (emerald green)
+    mov ax, 12
+    mov bx, 141
+    mov cx, 13
+    mov dx, 8
+    mov si, 0x02                ; dark green badge background
+    call fill_rect
+
+    ; D letter in bright white
+    mov si, gear_d_str
+    mov ax, 14
+    mov bx, 141
+    mov dx, 0x0F                ; illuminated white on green badge
+    call draw_string
+
+    ; R letter in dim gray (no background pill)
+    mov si, gear_r_str
+    mov ax, 14
+    mov bx, 151
+    mov dx, 0x15                ; dim inactive gray
+    call draw_string
+    jmp gb_done
+
+gb_reverse:
+    ; --- R is ACTIVE, D is INACTIVE ---
+    ; D letter in dim gray
+    mov si, gear_d_str
+    mov ax, 14
+    mov bx, 141
+    mov dx, 0x15                ; dim inactive gray
+    call draw_string
+
+    ; R active pill background (alert red)
+    mov ax, 12
+    mov bx, 151
+    mov cx, 13
+    mov dx, 8
+    mov si, 0x28                ; dark red badge background
+    call fill_rect
+
+    ; R letter in bright white
+    mov si, gear_r_str
+    mov ax, 14
+    mov bx, 151
+    mov dx, 0x0F                ; illuminated white on red badge
+    call draw_string
+
+gb_done:
+    popa
+    ret
+
+gear_d_str: db "D", 0
+gear_r_str: db "R", 0
 
 ; ---
 ; Element 9: accelerator and brake pedals, bottom left
@@ -1381,13 +1602,15 @@ speed_to_digits:
 ; draw_time_fill: the real time bar fill, called right after Zaid's draw_time_bar
 ; his routine paints a fixed fill, so the cavity is wiped first and the fill is
 ; drawn again from the bottom, as tall as time_remaining says (117 rows = 100)
+; sleek 2-pixel column inside rounded capsule frame (x=4..5, y=27..143)
 ; ---
 draw_time_fill:
     pusha
 
-    mov ax, 9
-    mov bx, 21
-    mov cx, 4
+    ; wipe the 2-pixel empty cavity (rows 27..143)
+    mov ax, 4
+    mov bx, 27
+    mov cx, 2
     mov dx, 117
     mov si, 0x14                ; empty cavity colour
     call fill_rect
@@ -1405,33 +1628,29 @@ tf_ok:
     cmp ax, 0
     je tf_done
     mov bp, ax                  ; bp = height
-    mov di, 138
+    mov di, 144
     sub di, bp                  ; di = top row of the fill
 
-    mov ax, 9
+    ; red body (2px wide at x=4..5)
+    mov ax, 4
     mov bx, di
-    mov cx, 4
+    mov cx, 2
     mov dx, bp
     mov si, 0x28                ; red body
     call fill_rect
 
-    mov ax, 9
+    ; left shine (glossy highlight on left column)
+    mov ax, 4
     mov bx, di
     mov cx, 1
     mov dx, bp
     mov si, 0x40                ; left shine
     call fill_rect
 
-    mov ax, 12
+    ; top white glint across the meniscus (x=4..5, row di)
+    mov ax, 4
     mov bx, di
-    mov cx, 1
-    mov dx, bp
-    mov si, 0x04                ; right shade
-    call fill_rect
-
-    mov ax, 9
-    mov bx, di
-    mov cx, 4
+    mov cx, 2
     mov dx, 1
     mov si, 0x0F                ; white glint on top
     call fill_rect

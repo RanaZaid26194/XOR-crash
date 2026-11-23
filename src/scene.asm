@@ -2424,7 +2424,9 @@ bonnet_rect_table:
     dw 0xFFFF                       ; end marker
 
 ; ---
-; 4. vertical time bar on the left edge
+; 4. vertical time bar on the left edge (sleek capsule design)
+; outer frame (x=3..6, y=26..144, 4x119) with rounded caps at top and bottom
+; inner cavity (x=4..5, y=27..143, 2x117)
 ; ---
 draw_time_bar:
     push ax
@@ -2436,50 +2438,66 @@ draw_time_bar:
     push bp
     push es
 
-    ; 1. outer black frame border (x=8..13, y=20..138, 6x119)
-    mov ax, 8
-    mov bx, 20
-    mov cx, 6
-    mov dx, 119
+    ; 1. top rounded cap (row 26, 2px wide at x=4..5, corners 3 and 6 left empty)
+    mov ax, 4
+    mov bx, 26
+    mov cx, 2
+    mov dx, 1
     mov si, 0x00
     call fill_rect
 
-    ; 2. inner empty cavity background (x=9..12, y=21..137, 4x117)
-    mov ax, 9
-    mov bx, 21
-    mov cx, 4
+    ; 2. bottom rounded cap (row 144, 2px wide at x=4..5, corners 3 and 6 left empty)
+    mov ax, 4
+    mov bx, 144
+    mov cx, 2
+    mov dx, 1
+    mov si, 0x00
+    call fill_rect
+
+    ; 3. left outer wall (x=3, y=27..143, 1x117)
+    mov ax, 3
+    mov bx, 27
+    mov cx, 1
+    mov dx, 117
+    mov si, 0x00
+    call fill_rect
+
+    ; 4. right outer wall (x=6, y=27..143, 1x117)
+    mov ax, 6
+    mov bx, 27
+    mov cx, 1
+    mov dx, 117
+    mov si, 0x00
+    call fill_rect
+
+    ; 5. inner empty cavity background (x=4..5, y=27..143, 2x117)
+    mov ax, 4
+    mov bx, 27
+    mov cx, 2
     mov dx, 117
     mov si, 0x14
     call fill_rect
 
-    ; 3. solid red fill (bottom 60%, 70 rows high from y=68 to 137)
-    mov ax, 9
-    mov bx, 68
-    mov cx, 4
+    ; 6. solid red demo fill (70 rows high from y=74 to 143)
+    mov ax, 4
+    mov bx, 74
+    mov cx, 2
     mov dx, 70
     mov si, 0x28
     call fill_rect
 
-    ; 4. left column highlight (glossy shine)
-    mov ax, 9
-    mov bx, 68
+    ; 7. left column highlight (glossy shine)
+    mov ax, 4
+    mov bx, 74
     mov cx, 1
     mov dx, 70
     mov si, 0x40
     call fill_rect
 
-    ; 5. right column shade (dark red)
-    mov ax, 12
-    mov bx, 68
-    mov cx, 1
-    mov dx, 70
-    mov si, 0x04
-    call fill_rect
-
-    ; 6. top meniscus / cap highlight (pure white glint)
-    mov ax, 9
-    mov bx, 68
-    mov cx, 4
+    ; 8. top meniscus / cap highlight (pure white glint)
+    mov ax, 4
+    mov bx, 74
+    mov cx, 2
     mov dx, 1
     mov si, 0x0F
     call fill_rect

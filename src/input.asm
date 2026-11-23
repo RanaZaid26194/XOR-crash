@@ -294,6 +294,8 @@ key_set_brake:
 key_down_reverse:
     cmp byte [collision_flag], 0 ; not in the middle of a crash
     jne poll_key_next
+    cmp byte [game_mode], 2     ; only parking mode allows the back button / reverse!
+    jne poll_key_next
     cmp byte [reverse_flag], 0
     jne kdr_back                ; already reversing, go faster
     cmp word [player_speed], 0
@@ -302,16 +304,9 @@ key_down_reverse:
 kdr_back:
     mov ax, [player_speed]
     add ax, 5
-    cmp byte [game_mode], 2
-    jne kdr_cap_hw
     cmp ax, PARK_SPEED_CAP
     jle kdr_set
     mov ax, PARK_SPEED_CAP      ; parking cap
-    jmp kdr_set
-kdr_cap_hw:
-    cmp ax, REV_MAX_HW
-    jle kdr_set
-    mov ax, REV_MAX_HW          ; highway reverse cap
     jmp kdr_set
 kdr_slow:
     mov ax, [player_speed]

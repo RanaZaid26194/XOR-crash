@@ -115,6 +115,7 @@ pk_no_esc:
     call draw_dist_score
     call draw_speed_box
     call draw_fuel_bar
+    call draw_gear_box
     call draw_pedals
     call draw_indicators
     call draw_steering_wheel
