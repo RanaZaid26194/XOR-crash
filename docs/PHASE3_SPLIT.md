@@ -74,11 +74,11 @@ Agreed rules for these variables:
 ## 4. Zaid's Implementation Plan (4 Parts)
 
 ### Part 1: Game Mode Switch & Level Reset (`src/main.asm`)
-- [ ] Add `game_mode` to the main loop: mode `0` runs the menu, mode `1` runs the Highway frame (what runs today), mode `2` runs the Parking frame. All modes still go through `present` (double buffer).
-- [ ] Write `reset_level`, called when a level starts. It calls `reset_world_state` (speed, lane, camera, traffic, `park_x`, `park_z`, `collision_flag`, crash timers) and Ahsan's `reset_hud_state`, so each level starts clean.
-- [ ] The Parking frame does not call the fuel can routines (no cans in the lot), and the Highway frame stays exactly as it runs today.
-- [ ] When `game_mode` becomes 0 again (Ahsan's code sets it when a key is pressed after a level ends), the loop shows the menu.
-- [ ] Esc in the menu exits to DOS, Esc inside a level goes back to the menu.
+- [x] Add `game_mode` to the main loop: mode `0` runs the menu, mode `1` runs the Highway frame (what runs today), mode `2` runs the Parking frame. All modes still go through `present` (double buffer).
+- [x] Write `reset_level`, called when a level starts. It calls `reset_world_state` (speed, lane, camera, traffic, `park_x`, `park_z`, `collision_flag`, crash timers) and Ahsan's `reset_hud_state`, so each level starts clean.
+- [x] The Parking frame does not call the fuel can routines (no cans in the lot), and the Highway frame stays exactly as it runs today.
+- [x] When `game_mode` becomes 0 again (Ahsan's code sets it when a key is pressed after a level ends), the loop shows the menu.
+- [x] Esc in the menu exits to DOS, Esc inside a level goes back to the menu.
 
 ### Part 2: Parking Lot Scene (`src/scene.asm`)
 - [ ] Draw the lot background: sky, grey asphalt with painted lines.
