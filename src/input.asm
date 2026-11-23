@@ -235,7 +235,9 @@ poll_key_avail:
     int 0x16
 
     cmp al, 27                  ; esc always works
-    je poll_key_esc
+    jne pke_not_esc
+    jmp poll_key_esc
+pke_not_esc:
 
     cmp byte [game_state], 0    ; round is over, throw the key away (only esc works)
     jne poll_key_next
@@ -247,10 +249,12 @@ poll_key_avail:
     cmp ah, 0x50                ; down arrow: reverse
     je key_down_reverse
     cmp ah, 0x4B                ; left arrow: lane left
-    je key_left_lane
+    jne pke_not_left
+    jmp key_left_lane
+pke_not_left:
     cmp ah, 0x4D                ; right arrow: lane right
-    je key_right_lane
-    jmp poll_key_next
+    jne poll_key_next
+    jmp key_right_lane
 
 key_up_accel:
     cmp byte [reverse_flag], 0
