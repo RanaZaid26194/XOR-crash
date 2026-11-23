@@ -2,6 +2,8 @@
 
 This document specifies the architecture, simulation mechanics, and division of work for Phase 2 of the Dr. Driving Lite (XOR Crash) project.
 
+**Status: PHASE 2 - DONE.** Zaid's 4 parts are complete and verified, and all of Ahsan's 3 parts are complete too (see section 5).
+
 ---
 
 ## 1. Overview and System Architecture
@@ -26,17 +28,17 @@ Following the strict layer separation established in Phase 1:
 - **Zaid** owns the **3D World Simulation & Engine Layer**: the game loop timing, dynamic road scrolling, traffic car animation and perspective scaling, player camera/lane shift, and collision detection.
 - **Ahsan** owns the **Controls, HUD Instruments & Game Rules Layer**: keyboard input handling, dynamic speedometer text/needle, distance/score updates, fuel consumption, and game over / victory banners.
 
-| Component | Owner | File(s) | Description |
-|---|---|---|---|
-| **Game Loop & Frame Sync** | Zaid | `src/main.asm` | Vsync timing (`0x03DA`), update & render pipeline, clean DOS exit. |
-| **Dynamic Road Animation** | Zaid | `src/scene.asm` | Multi-phase perspective scrolling for white lane dividers. |
-| **Traffic Car Simulation** | Zaid | `src/scene.asm` | Moving cars in 3 lanes, perspective Y-depth scaling and respawn pattern. |
-| **Player View / Lane Shift** | Zaid | `src/scene.asm` | Camera/bonnet horizontal offset for Left (0), Center (1), Right (2) lanes. |
-| **Collision Detection** | Zaid | `src/scene.asm` | Bounding-box intersection in player's lane, triggers speed=0 and penalty. |
-| **Keyboard Controls** | Ahsan | `src/input.asm` | Non-blocking `int 0x16` for Up (accel), Space (brake), Left/Right (steer). |
-| **HUD Dynamic Numbers** | Ahsan | `src/hud.asm` | Speedometer digits (`player_speed`), Distance/Score rendering. |
-| **Fuel & Time Dynamics** | Ahsan | `src/hud.asm` | Fuel bar drain, red warning color on low fuel, time decrement. |
-| **Game State & End Banners** | Ahsan | `src/hud.asm` | 1000m Victory screen and Out of Fuel/Time Game Over overlay. |
+| Component | Owner | File(s) | Description | Status |
+|---|---|---|---|---|
+| **Game Loop & Frame Sync** | Zaid | `src/main.asm` | Vsync timing (`0x03DA`), update & render pipeline, clean DOS exit. | Done |
+| **Dynamic Road Animation** | Zaid | `src/scene.asm` | Multi-phase perspective scrolling for white lane dividers. | Done |
+| **Traffic Car Simulation** | Zaid | `src/scene.asm` | Moving cars in 3 lanes, perspective Y-depth scaling and respawn pattern. | Done |
+| **Player View / Lane Shift** | Zaid | `src/scene.asm` | Camera/bonnet horizontal offset for Left (0), Center (1), Right (2) lanes. | Done |
+| **Collision Detection** | Zaid | `src/scene.asm` | Bounding-box intersection in player's lane, triggers speed=0 and penalty. | Done |
+| **Keyboard Controls** | Ahsan | `src/input.asm` | Non-blocking `int 0x16` for Up (accel), Space (brake), Left/Right (steer). | Done |
+| **HUD Dynamic Numbers** | Ahsan | `src/hud.asm` | Speedometer digits (`player_speed`), Distance/Score rendering. | Done |
+| **Fuel & Time Dynamics** | Ahsan | `src/hud.asm` | Fuel bar drain, red warning color on low fuel, time decrement. | Done |
+| **Game State & End Banners** | Ahsan | `src/hud.asm` | 1000m Victory screen and Out of Fuel/Time Game Over overlay. | Done |
 
 ---
 
@@ -88,23 +90,50 @@ collision_flag      db 0       ; 1 = Collision impact active, 0 = Normal
 
 ---
 
-## 5. Ahsan's Implementation Plan
+## 5. Ahsan's Implementation Plan - [ALL COMPLETED & VERIFIED]
 
-### Part 1: Input Handler (`src/input.asm`)
-- Non-blocking polling via BIOS `int 0x16` (function `01h` / `00h`).
-- Up Arrow: accelerate `player_speed` (+5 km/h per step up to 120 km/h).
-- Spacebar: gradual braking (-8 km/h per step down to 0 km/h).
-- Left / Right Arrow: decrement/increment `player_lane` (clamped between 0 and 2).
-- Down Arrow: reverse only when `player_speed == 0`.
+### Part 1: Input Handler (`src/input.asm`) - [x] COMPLETE
+- [x] Non-blocking polling via BIOS `int 0x16` (function `01h` / `00h`), the whole key buffer is emptied every frame so holding a key never lags.
+- [x] Up Arrow: accelerate `player_speed` (+5 km/h per step up to 120 km/h).
+- [x] Spacebar: gradual braking (-8 km/h per step down to 0 km/h).
+- [x] Left / Right Arrow: decrement/increment `player_lane` (clamped between 0 and 2).
+- [x] Down Arrow: reverse only when `player_speed == 0` (and not during a crash).
+- [x] After the round ends (victory or game over) only Esc still works.
+- [x] Pedal key state for the HUD: real key down / key up codes are read from the keyboard port (`0x60`) so the pedals show as pressed while the key is held.
 
-### Part 2: HUD Numerical & Gauge Updates (`src/hud.asm`)
-- Speedometer box: convert `player_speed` to 3-digit ASCII (`000` to `120`) and draw using `font.asm`.
-- Fuel bar: reduce bar width proportionally while driving; switch bar color from green to red when `fuel_level < 25`.
-- Time bar: update length based on `time_remaining`.
+### Part 2: HUD Numerical & Gauge Updates (`src/hud.asm`) - [x] COMPLETE
+- [x] Speedometer box: `player_speed` converted to 3 digits (`000` to `120`) and drawn as 7-segment digits with dim unlit segments, `km/h` label and a 12-cell LED strip that follows the speed.
+- [x] Fuel gauge: 10 LED cells that drain with driving, switching from green to red when `fuel_level < 25`.
+- [x] Time bar: fill length follows `time_remaining`.
+- [x] Pace measured with the BIOS clock (18.2 ticks/s), so fuel, time and distance feel the same at any DOSBox speed.
 
-### Part 3: Distance, Scoring & End Condition Logic
-- Accumulate distance proportional to speed: `distance_m += (player_speed >> 4)`.
-- Increment score with distance covered; subtract 50 on collision trigger.
-- Trigger `game_state = 1` when `distance_m >= 1000`.
-- Trigger `game_state = 2` when `fuel_level == 0` or `time_remaining == 0`.
-- Display Victory / Game Over banner popups over screen center.
+### Part 3: Distance, Scoring & End Condition Logic - [x] COMPLETE
+- [x] Distance accumulates in proportion to speed (speed x BIOS ticks, one meter per `DIST_COST`), so 1000 m takes about 75 s at 78 km/h.
+- [x] Score grows with distance (`SCORE_PER_M` = 2 points per meter); the 50 point crash penalty is applied in `scene.asm` (never below 0).
+- [x] `game_state = 1` when `distance_m >= 1000` (checked first, so reaching 1000 m on the last drop of fuel still wins).
+- [x] `game_state = 2` when `fuel_level == 0` or `time_remaining == 0`.
+- [x] VICTORY (green) / GAME OVER (red) banner in the middle of the screen with the final score and `ESC TO EXIT`.
+- [x] When the round ends the speed is set to 0, so the road, traffic and fuel cans stand still.
+
+### Extra work finished on top of the plan
+- [x] Fuel cans (`src/pickup.asm`): a black 3D jerry can with a yellow F comes down the road, driving into it refills the tank and shows FULL. Picking up cans in a row raises the burn cost, missing one resets it.
+- [x] Indicator panel (`src/hud.asm`): left, hazard and right symbols that blink on a lane change and during a crash.
+- [x] Pedals (`src/hud.asm`, `src/input.asm`): accelerator and brake press down smoothly while the key is held and come back up when it is released.
+- [x] Steering wheel drawn in the bottom right corner of the dashboard.
+- [x] Double buffering (`src/gfx.asm`, `src/main.asm`, `src/font.asm`, `src/scene.asm`): the frame is drawn into a hidden buffer and copied to the screen after the vertical retrace, which stops the blinking.
+
+---
+
+## 6. Phase 2 Result
+
+| Part | Owner | Status |
+|---|---|---|
+| Part 1 - Game loop and road animation | Zaid | Done |
+| Part 2 - Traffic cars and depth scaling | Zaid | Done |
+| Part 3 - Lane switching and view offset | Zaid | Done |
+| Part 4 - Collision detection and impact response | Zaid | Done |
+| Part 1 - Input handler | Ahsan | Done |
+| Part 2 - HUD numbers and gauges | Ahsan | Done |
+| Part 3 - Distance, scoring and end conditions | Ahsan | Done |
+
+**Phase 2 is DONE.** The game is playable from start to finish: drive, switch lanes, avoid traffic, keep an eye on fuel and time, and reach 1000 m for the victory screen.
