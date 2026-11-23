@@ -960,24 +960,39 @@ cs_dy_pos:
 
 ; ---
 ; crash visual effect, called at the top of draw_bonnet (es = back_seg, cld set)
-; fully stateless, everything comes from collision_timer t (30 on the hit frame down to 1), e = 30 - t
-;   t 30     white checkerboard dither over rows 0 to 151 (the hit car shows through), impact star, spark flash
+; fully stateless, driven by collision_timer t (30 on hit down to 1), e = 30 - t
+;   t 30     white checkerboard dither over rows 0 to 151, impact star at hood nose, spark flash
 ;   t 29     red checkerboard dither (opposite phase)
-;   t 28..1  red frame, thickness t / 4 pixels, so it thins out to nothing
-;   t 30..14 windshield star, the cracks grow outward one table entry per frame
-;   t 13..3  the cracks turn into dashes (every 2nd pixel, then every 4th) and are gone at t 2
-;   t 30..5  12 sparks fly out of the bumper (ballistic), white, then yellow, then hood orange 0xF9
-; everything stays in rows 0 to 151, the hood and the HUD paint over the rest
+;   t 28..1  stippled red vignette along top, left, and right borders (no bottom bar!),
+;            fading smoothly from 16px to 2px with 3 Bayer density levels (75%, 50%, 25%)
+;   t 30..14 windshield star & cracks growing upward from hood nose (160, 146) into the glass
+;   t 13..3  cracks turn into dashes and fade out
+;   t 30..5  12 sparks fly out of the bumper (ballistic), white -> yellow -> orange 0xF9
+; everything stays in rows 0 to 177 (world + bonnet), the HUD instruments paint over the rest
 ; keeps all registers, es and the direction flag (cld) as draw_bonnet needs them
 ; ---
-DCF_VIEW_H      equ 152         ; viewport rows, the hood starts under this
-DCF_IX          equ 160         ; windshield impact point
-DCF_IY          equ 132
-DCF_BX          equ 160         ; bumper spark origin, just above the hood nose
-DCF_BY          equ 150
+DCF_VIEW_H      equ 178         ; viewport rows, covers world (0..151) and hood (152..177)
+DCF_IX          equ 155         ; bonnet impact point (shifted +2px right to 155, row 168)
+DCF_IY          equ 168
+DCF_BX          equ 160         ; bumper spark origin
+DCF_BY          equ 158
 DCF_NCRACKS     equ 16
 DCF_NSPARKS     equ 12
 DCF_SPARK_END_E equ 26          ; sparks are burnt out from this elapsed frame on
+
+DCF_LVL3_TIMER  equ 20          ; vignette: timer at or above this starts with three rings
+DCF_LVL2_TIMER  equ 10          ; two rings
+
+dcf_tw          dw 0            ; vignette thickness in words
+dcf_w           dw 0            ; thickness of one ring in words
+dcf_b           dw 0            ; outer edge in words (bp is inner edge)
+dcf_A           dw 0            ; inner edge in pixels
+dcf_B           dw 0            ; outer edge in pixels
+dcf_row         dw 0            ; row start offset
+dcf_cnt         dw 0            ; words per run
+dcf_lvl         db 0            ; density level of ring (3 = densest)
+dcf_mask        dw 0, 0         ; world pixel retention mask [even row, odd row]
+dcf_red         dw 0, 0         ; red pixels to insert [even row, odd row]
 
 draw_crash_flash:
     push ax
@@ -1047,53 +1062,220 @@ dcf_dither_px:
     inc di
     loop dcf_dither_px
     pop di
-    add di, 320                 ; next row down, flip the phase so it is a checkerboard
+    add di, 320                 ; next row down, flip phase
     xor di, 1
     dec dx
     jnz dcf_dither_row
     ret
 
 ; ---
-; red frame, t / 4 pixels thick on all four sides of the viewport, from frame 28 on
-; clobbers ax, bx, cx, dx, si
+; stippled red vignette (Claude's 3-ring 2x2 Bayer dithered vignette)
+; paints ONLY top, left, and right borders down to row 151 (NO bottom bar across road!)
+; thickness shrinks from 16px down to 2px; density steps down at timer 20 and 10
 ; ---
 dcf_vignette:
     mov al, [cs:collision_timer]
     cmp al, COLLISION_COOLDOWN - 2
-    ja dcf_vg_ret               ; the two dither frames have no frame yet
+    ja dcf_vg_ret               ; the two initial dither flash frames have no vignette yet
     xor ah, ah
-    mov dx, ax
-    shr dx, 1
-    shr dx, 1                   ; dx = thickness
-    jz dcf_vg_ret
-    mov si, 0x28
-    xor ax, ax
-    xor bx, bx
-    mov cx, 320
-    call fill_rect              ; top, ax = 0, bx = 0, w = 320, h = thickness
-    mov bx, DCF_VIEW_H
-    sub bx, dx
-    call fill_rect              ; bottom
-    xor bx, bx
-    mov cx, dx
-    mov dx, DCF_VIEW_H
-    call fill_rect              ; left
-    mov ax, 320
-    sub ax, cx
-    call fill_rect              ; right, bx = 0, w = thickness, h = 152
+    mov bx, ax                  ; bx = timer
+
+    mov byte [cs:dcf_lvl], 3
+    cmp bl, DCF_LVL3_TIMER
+    jae dcf_lvl_ok
+    dec byte [cs:dcf_lvl]
+    cmp bl, DCF_LVL2_TIMER
+    jae dcf_lvl_ok
+    dec byte [cs:dcf_lvl]
+dcf_lvl_ok:
+    ; thickness in words = (timer + 3) / 4, one ring is a third of it (rounded up)
+    mov ax, bx
+    add ax, 3
+    mov cl, 4
+    div cl
+    xor ah, ah
+    mov [cs:dcf_tw], ax
+    add ax, 2
+    mov cl, 3
+    div cl
+    xor ah, ah
+    mov [cs:dcf_w], ax
+
+    xor bp, bp                  ; bp = inner edge of the ring in words
+
+dcf_ring_loop:
+    cmp byte [cs:dcf_lvl], 0
+    je dcf_vg_ret
+    cmp bp, [cs:dcf_tw]
+    jae dcf_vg_ret
+    mov ax, bp
+    add ax, [cs:dcf_w]
+    cmp ax, [cs:dcf_tw]
+    jbe dcf_b_ok
+    mov ax, [cs:dcf_tw]         ; last ring takes whatever is left
+dcf_b_ok:
+    mov [cs:dcf_b], ax
+    call dcf_set_masks
+    call dcf_draw_ring
+    mov bp, [cs:dcf_b]          ; next ring starts where this one ended
+    cmp byte [cs:dcf_lvl], 1
+    je dcf_ring_loop            ; never thinner than faintest level
+    dec byte [cs:dcf_lvl]
+    jmp dcf_ring_loop
+
 dcf_vg_ret:
     ret
 
 ; ---
+; fills dcf_mask / dcf_red for density level in dcf_lvl (2x2 Bayer dither)
+; ---
+dcf_set_masks:
+    push ax
+    push dx
+    mov al, 0x28
+    cmp byte [cs:dcf_lvl], 2
+    jae dsm_col
+    mov al, 0x04                ; thin inner ring is dark red
+dsm_col:
+    mov ah, al
+    mov dx, ax                  ; dx = red in both pixels
+
+    and ax, 0x00FF              ; red in left pixel only
+    mov [cs:dcf_red], ax
+    mov word [cs:dcf_mask], 0xFF00
+    mov ax, dx
+    and ax, 0xFF00              ; red in right pixel only
+    mov [cs:dcf_red + 2], ax
+    mov word [cs:dcf_mask + 2], 0x00FF
+
+    cmp byte [cs:dcf_lvl], 3
+    jne dsm_not3
+    mov word [cs:dcf_mask], 0   ; level 3 even row: whole word red
+    mov [cs:dcf_red], dx
+dsm_not3:
+    cmp byte [cs:dcf_lvl], 1
+    jne dsm_done
+    mov word [cs:dcf_mask + 2], 0xFFFF  ; level 1 odd row: world untouched
+    mov word [cs:dcf_red + 2], 0
+dsm_done:
+    pop dx
+    pop ax
+    ret
+
+; ---
+; one run of stipple on current row
+; in: di = start offset (even x), si = 0 (even row) or 2 (odd row), dcf_cnt = words
+; keeps every register
+; ---
+dcf_run:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov dx, [cs:dcf_red + si]
+    or dx, dx
+    jz dcf_dr_done
+    mov bx, [cs:dcf_mask + si]
+    mov cx, [cs:dcf_cnt]
+dcf_dr_loop:
+    mov ax, [es:di]
+    and ax, bx
+    or ax, dx
+    stosw
+    loop dcf_dr_loop
+dcf_dr_done:
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
+; draws one ring: bp = inner edge and dcf_b = outer edge (both in words, 2 px each)
+; top strip over full width, then left and right side strips down to row 151
+; NO bottom strip so road and hood are never covered!
+; ---
+dcf_draw_ring:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov ax, bp
+    shl ax, 1
+    mov [cs:dcf_A], ax
+    mov ax, [cs:dcf_b]
+    shl ax, 1
+    mov [cs:dcf_B], ax
+
+    ; top strip: rows A to B - 1, from x = A to x = 320 - A
+    mov ax, [cs:dcf_A]
+    mov cx, 320
+    mul cx
+    add ax, [cs:dcf_A]
+    mov di, ax
+    mov ax, 160
+    sub ax, bp
+    sub ax, bp
+    mov [cs:dcf_cnt], ax
+    mov bx, [cs:dcf_A]          ; bx = current row
+    mov cx, [cs:dcf_B]
+    sub cx, bx                  ; rows in strip
+ddr_top_loop:
+    mov si, bx
+    and si, 1
+    shl si, 1
+    call dcf_run
+    add di, 320
+    inc bx
+    loop ddr_top_loop
+
+    ; side strips: rows B to 151 (left and right only)
+    mov ax, [cs:dcf_B]
+    mov cx, 320
+    mul cx
+    mov [cs:dcf_row], ax
+    mov ax, [cs:dcf_b]
+    sub ax, bp
+    mov [cs:dcf_cnt], ax        ; words per side strip
+    mov bx, [cs:dcf_B]
+ddr_side_loop:
+    mov si, bx
+    and si, 1
+    shl si, 1
+    mov di, [cs:dcf_row]
+    add di, [cs:dcf_A]          ; left strip at x = A
+    call dcf_run
+    mov di, [cs:dcf_row]
+    add di, 320
+    sub di, [cs:dcf_B]          ; right strip at x = 320 - B
+    call dcf_run
+    add word [cs:dcf_row], 320
+    inc bx
+    cmp bx, DCF_VIEW_H
+    jb ddr_side_loop
+
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ---
 ; windshield star and cracks
-; the table entry n is drawn once n < 4 + e, so the cracks grow outward one piece per frame
-; at t 13 and below only every 2nd pixel of a crack is painted, at t 7 and below every 4th
-; clobbers ax, bx, cx, dx, si, di, bp
+; originates at base of windshield (160, 146) right above the hood nose
+; grows upward into the glass, dithering into dashes as it recovers
 ; ---
 dcf_cracks:
     mov al, [cs:collision_timer]
     xor ah, ah
-    mov dx, ax                  ; dx = t
+    mov dx, ax
     cmp dx, 2
     ja dcf_ck_active
     ret
@@ -1101,7 +1283,7 @@ dcf_cracks:
 dcf_ck_active:
     cmp dx, 14
     jb dcf_ck_nostar
-    mov si, 0x0F                ; the impact star, a 3x3 core with a plus on it
+    mov si, 0x1F                ; impact star at base of glass (soft silver 0x1F)
     mov ax, DCF_IX - 1
     mov bx, DCF_IY - 1
     mov cx, 3
@@ -1121,7 +1303,6 @@ dcf_ck_active:
     xor ah, ah
     mov dx, ax
 dcf_ck_nostar:
-    ; bl = pixel mask: a pixel is painted when (pixels left in the segment and mask) = 0
     xor bx, bx
     cmp dx, 13
     ja dcf_ck_mask
@@ -1130,7 +1311,6 @@ dcf_ck_nostar:
     ja dcf_ck_mask
     mov bl, 3
 dcf_ck_mask:
-    ; number of pieces = 34 - t, at most DCF_NCRACKS, bp = end of the part of the table in use
     mov ax, 34
     sub ax, dx
     cmp ax, DCF_NCRACKS
@@ -1138,21 +1318,21 @@ dcf_ck_mask:
     mov ax, DCF_NCRACKS
 dcf_ck_count:
     mov cl, 3
-    shl ax, cl                  ; entries are 8 bytes
+    shl ax, cl
     add ax, dcf_crack_tab
     mov bp, ax
     mov si, dcf_crack_tab
 dcf_ck_seg:
     cmp si, bp
     jae dcf_ck_ret
-    mov di, [cs:si]             ; offset of the first pixel in the buffer
-    mov dx, [cs:si + 2]         ; offset step per pixel
+    mov di, [cs:si]             ; offset in buffer
+    mov dx, [cs:si + 2]         ; step per pixel
     mov cx, [cs:si + 4]         ; length
     mov ax, [cs:si + 6]         ; al = crack colour, ah = shadow colour
 dcf_ck_px:
     test cl, bl
     jnz dcf_ck_skip
-    mov [es:di + 321], ah       ; shadow down and right, then the crack on top of it
+    mov [es:di + 321], ah       ; shadow down & right
     mov [es:di], al
 dcf_ck_skip:
     add di, dx
@@ -1164,11 +1344,7 @@ dcf_ck_ret:
     ret
 
 ; ---
-; sparks, 12 of them from the bumper
-; x = 160 + vx * e / 2, y = 150 + vy * e / 2 + e * e / 4 (vx and vy in half pixels per frame)
-; colour by age: white (e < 6), yellow (e < 14), hood orange 0xF9, 2x2 pixels while e < 8
-; anything outside x 0..318 or y 0..150 is skipped, so it never leaves the viewport
-; clobbers ax, bx, cx, dx, si, di, bp
+; sparks, 12 of them from the bumper nose (160, 150)
 ; ---
 dcf_sparks:
     mov al, [cs:collision_timer]
@@ -1183,7 +1359,7 @@ dcf_sparks:
 dcf_sp_active:
     cmp bp, 1
     ja dcf_sp_start
-    mov si, 0x0F                ; flash blob on the bumper in the first two frames
+    mov si, 0x0F                ; flash blob on the bumper in first two frames
     mov ax, DCF_BX - 7
     mov bx, DCF_BY - 5
     mov cx, 15
@@ -1195,33 +1371,33 @@ dcf_sp_start:
 dcf_sp_loop:
     cmp si, dcf_spark_end
     jae dcf_sp_ret
-    mov bx, bp                  ; bl = e (below 26, so a positive signed byte)
+    mov bx, bp
     mov al, [cs:si]             ; vx
-    imul bl                     ; ax = vx * e
+    imul bl
     sar ax, 1
     add ax, DCF_BX
     cmp ax, 318
-    ja dcf_sp_next              ; off the sides (negative counts as big here)
+    ja dcf_sp_next
     mov di, ax                  ; di = x
     mov al, [cs:si + 1]         ; vy
     imul bl
     sar ax, 1
-    mov dx, ax                  ; dx = vy * e / 2
+    mov dx, ax
     mov al, bl
-    mul bl                      ; ax = e * e
+    mul bl
     shr ax, 1
-    shr ax, 1                   ; gravity pulls it down
+    shr ax, 1                   ; gravity
     add ax, dx
     add ax, DCF_BY
     cmp ax, DCF_BY
-    ja dcf_sp_next              ; fell behind the hood or flew above the top (negative)
-    mov dx, ax                  ; y is below 256 here
+    ja dcf_sp_next
+    mov dx, ax
     mov cl, 6
-    shl ax, cl                  ; y * 64
+    shl ax, cl
     mov dh, dl
-    xor dl, dl                  ; y * 256
+    xor dl, dl
     add ax, dx
-    add di, ax                  ; di = y * 320 + x
+    add di, ax
 
     mov al, 0x0F
     cmp bp, 6
@@ -1243,33 +1419,30 @@ dcf_sp_next:
 dcf_sp_ret:
     ret
 
-; one crack piece: start x, start y, step x, step y, length, then 8 bytes per entry
-; colour word is white 0x0F with a light gray shadow 0x17
+; crack piece macro: start x, start y, step x, step y, length
 %macro dcf_seg 5
-    dw (%2) * 320 + (%1), (%4) * 320 + (%3), %5, 0x170F
+    dw (%2) * 320 + (%1), (%4) * 320 + (%3), %5, 0x171F
 %endmacro
 
-; 5 first pieces at the impact point, then the second ring, then the third, then one side branch
-; every piece starts where the one before it in its branch ended
+; cracks rooted at (155, 168) on the bonnet, spreading across the hood surface
 dcf_crack_tab:
-    dcf_seg 160, 132, -1, -1, 6     ; left up        -> 154,126
-    dcf_seg 160, 132,  0, -1, 7     ; up             -> 160,125
-    dcf_seg 160, 132,  1, -1, 5     ; right up       -> 165,127
-    dcf_seg 160, 132,  1,  0, 10    ; right          -> 170,132
-    dcf_seg 160, 132, -1,  1, 5     ; left down      -> 155,137
-    dcf_seg 154, 126, -1,  0, 9     ; -> 145,126
-    dcf_seg 160, 125, -1, -1, 6     ; -> 154,119
-    dcf_seg 165, 127,  1,  0, 7     ; -> 172,127
-    dcf_seg 170, 132,  1,  1, 6     ; -> 176,138
-    dcf_seg 155, 137, -1,  0, 9     ; -> 146,137
-    dcf_seg 145, 126, -1, -1, 8     ; -> 137,118
-    dcf_seg 154, 119,  0, -1, 9     ; -> 154,110
-    dcf_seg 172, 127,  1, -1, 9     ; -> 181,118
-    dcf_seg 176, 138,  1,  0, 8     ; -> 184,138
-    dcf_seg 146, 137, -1,  1, 5     ; -> 141,142
-    dcf_seg 154, 119, -1,  0, 8     ; side branch   -> 146,119
+    dcf_seg 155, 168, -1, -1, 6     ; left-up -> 149, 162
+    dcf_seg 155, 168,  0, -1, 7     ; up -> 155, 161
+    dcf_seg 155, 168,  1, -1, 6     ; right-up -> 161, 162
+    dcf_seg 155, 168,  1,  0, 9     ; right -> 164, 168
+    dcf_seg 155, 168, -1,  1, 4     ; left-down -> 151, 172
+    dcf_seg 149, 162, -1,  0, 8     ; -> 141, 162
+    dcf_seg 155, 161, -1, -1, 6     ; -> 149, 155
+    dcf_seg 161, 162,  1,  0, 7     ; -> 168, 162
+    dcf_seg 164, 168,  1,  1, 4     ; -> 168, 172
+    dcf_seg 151, 172, -1,  0, 6     ; -> 145, 172
+    dcf_seg 141, 162, -1, -1, 6     ; -> 135, 156
+    dcf_seg 149, 155,  0, -1, 4     ; -> 149, 151
+    dcf_seg 168, 162,  1, -1, 6     ; -> 174, 156
+    dcf_seg 168, 172,  1,  0, 6     ; -> 174, 172
+    dcf_seg 141, 162,  0, -1, 5     ; -> 141, 157
+    dcf_seg 155, 161,  1, -1, 6     ; -> 161, 155
 
-; spark velocities, db vx, vy in half pixels per frame (negative vy is up)
 dcf_spark_tab:
     db -14,  -9
     db -10, -15
@@ -1946,8 +2119,6 @@ draw_bonnet:
     mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
     cld
 
-    call draw_crash_flash       ; red frame while a crash is cooling down, under the hood
-
     ; 0. load the hood palette
     mov dx, 0x03C8
     mov al, 0xF6                ; first slot we own
@@ -2111,6 +2282,8 @@ bonnet_rect_done:
     mov di, 184 * 320 + 185     ; right grille is the mirror image
     mov cx, 28
     call bonnet_slats
+
+    call draw_crash_flash       ; crash effect overlays world and hood, under HUD instruments
 
     pop es
     pop bp
