@@ -88,9 +88,9 @@ Agreed rules for these variables:
 - [x] Scale everything with distance like the highway cars, so objects grow as the car drives toward them. Bonnet and dashboard stay as they are (`draw_bonnet`).
 
 ### Part 3: Parking Motion & Camera (`src/scene.asm`)
-- [ ] Move the car through the lot slowly: forward when speed is above 0, backward when `reverse_flag = 1`. Update `park_z`.
-- [ ] Sideways movement from `steer_dir` (set by Ahsan's input code) in small steps, updates `park_x` (smooth glide, like the lane change in Phase 2).
-- [ ] Clamp `park_x` and `park_z` so the car cannot leave the lot.
+- [x] Move the car through the lot slowly: forward when speed is above 0, backward when `reverse_flag = 1`. Update `park_z`.
+- [x] Sideways movement from `steer_dir` (set by Ahsan's input code) in small steps, updates `park_x` (smooth glide, like the lane change in Phase 2).
+- [x] Clamp `park_x` and `park_z` so the car cannot leave the lot.
 
 ### Part 4: Parking Collision & Sensor Distance (`src/scene.asm`)
 - [ ] Box check between the car and each parked car and cone using `park_x` and `park_z`.

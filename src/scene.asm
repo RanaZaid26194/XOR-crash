@@ -2104,6 +2104,7 @@ reset_world_state:
     ; parking state, the sensor starts "far" so it doesn't flash red before the first check runs
     mov [park_x], cx
     mov [park_z], cx
+    mov [park_vx], cx
     mov [park_hit], cl
     mov [park_in_bay], cl
     mov [steer_dir], cl
@@ -2784,10 +2785,149 @@ dps_haze_loop:
     pop ax
     ret
 
+; =================================================================
+; Phase 3, Part 3: Parking Motion & Camera (Zaid)
+; =================================================================
+
+PARK_Z_GAIN         equ 6           ; Z displacement per speed unit per frame
+PARK_Z_MIN          equ 0           ; lot entrance boundary
+; the car front sits TRAFFIC_Z_NEAR ahead of park_z (that is where the hood hides things),
+; the bay runs Z 19500..25500, so the front can reach 24900 and the car still fits inside
+PARK_CAR_FRONT      equ TRAFFIC_Z_NEAR  ; car front in world Z = park_z + this (Part 4 uses it too)
+PARK_Z_MAX          equ 11000       ; max forward depth, front edge ends inside the bay
+PARK_X_MIN          equ -700        ; left boundary of lot
+PARK_X_MAX          equ 700         ; right boundary of lot
+PARK_VX_MAX         equ 10          ; max lateral velocity
+PARK_VX_ACCEL       equ 2           ; lateral acceleration per frame
+
+park_vx             dw 0            ; current lateral velocity (internal to scene.asm)
+
 ; ---
-; update_parking_motion: Part 3 placeholder (forward/reverse crawl, steering)
+; update_parking_motion: updates player car position (park_x, park_z) in parking lot
+; called once per frame from mode_parking in main.asm
+; reads: player_speed, reverse_flag, steer_dir (or whl_key fallback), collision_timer
+; writes: park_x, park_z, park_vx
+; preserves all registers
 ; ---
 update_parking_motion:
+    push ax
+    push bx
+    push dx
+
+    ; 1. in the crash cooldown the car is frozen, sideways glide included, so it cannot
+    ; slip sideways into the thing it just hit
+    cmp byte [cs:collision_timer], 0
+    je upm_go
+    mov word [cs:park_vx], 0
+    jmp upm_exit
+upm_go:
+
+    ; 2. longitudinal motion (Z)
+    mov ax, [cs:player_speed]
+    or ax, ax
+    jz upm_steer_only
+
+    mov bx, PARK_Z_GAIN
+    mul bx                      ; ax = speed * gain (dx is 0)
+    mov dx, ax                  ; dx = step
+
+    cmp byte [cs:reverse_flag], 0
+    jne upm_reverse
+
+    ; forward: park_z increases
+    mov ax, [cs:park_z]
+    add ax, dx
+    cmp ax, PARK_Z_MAX
+    jbe upm_z_save
+    mov ax, PARK_Z_MAX
+    jmp upm_z_save
+
+upm_reverse:
+    ; backward: park_z decreases
+    mov ax, [cs:park_z]
+    sub ax, dx
+    jnc upm_z_chk_min
+    xor ax, ax                  ; underflow clamp
+    jmp upm_z_save
+upm_z_chk_min:
+    cmp ax, PARK_Z_MIN
+    jae upm_z_save
+    mov ax, PARK_Z_MIN
+
+upm_z_save:
+    mov [cs:park_z], ax
+
+upm_steer_only:
+    ; 3. lateral steering (X)
+    ; read steer_dir (-1 = left, +1 = right, 0 = none)
+    mov al, [cs:steer_dir]
+    cmp al, 1
+    je upm_steer_right
+    cmp al, -1
+    je upm_steer_left
+
+    ; fallback: check whl_key (1 = left, 2 = right, 0 = none)
+    mov al, [cs:whl_key]
+    cmp al, 1
+    je upm_steer_left
+    cmp al, 2
+    je upm_steer_right
+
+    ; no steering active: apply damping/friction to park_vx
+    mov ax, [cs:park_vx]
+    or ax, ax
+    jz upm_apply_x
+    js upm_damp_neg
+    dec ax                      ; positive vx decays towards 0
+    jmp upm_vx_damped
+upm_damp_neg:
+    inc ax                      ; negative vx decays towards 0
+upm_vx_damped:
+    mov [cs:park_vx], ax
+    jmp upm_apply_x
+
+upm_steer_left:
+    mov ax, [cs:park_vx]
+    sub ax, PARK_VX_ACCEL
+    cmp ax, -PARK_VX_MAX
+    jge upm_vx_left_ok
+    mov ax, -PARK_VX_MAX
+upm_vx_left_ok:
+    mov [cs:park_vx], ax
+    jmp upm_apply_x
+
+upm_steer_right:
+    mov ax, [cs:park_vx]
+    add ax, PARK_VX_ACCEL
+    cmp ax, PARK_VX_MAX
+    jle upm_vx_right_ok
+    mov ax, PARK_VX_MAX
+upm_vx_right_ok:
+    mov [cs:park_vx], ax
+
+upm_apply_x:
+    mov ax, [cs:park_x]
+    add ax, [cs:park_vx]
+
+    ; clamp park_x between PARK_X_MIN and PARK_X_MAX
+    cmp ax, PARK_X_MIN
+    jge upm_chk_max
+    mov ax, PARK_X_MIN
+    mov word [cs:park_vx], 0
+    jmp upm_x_save
+upm_chk_max:
+    cmp ax, PARK_X_MAX
+    jle upm_x_save
+    mov ax, PARK_X_MAX
+    mov word [cs:park_vx], 0
+
+upm_x_save:
+    mov [cs:park_x], ax
+
+upm_exit:
+    pop dx
+    pop bx
+    pop ax
     ret
 
 ; ---
