@@ -959,37 +959,26 @@ cs_dy_pos:
     ret
 
 ; ---
-; red crash vignette, called at the top of draw_bonnet so it lands on the finished world
-; and the hood and hud still draw on top of it
-; instead of a solid frame it is a stippled red border, three nested rings that get sparser
-; towards the middle (75%, 50%, 25% of the pixels), so the road stays visible through it
-;   ring 0 level 3, bright red 0x28      ring 1 level 2, bright red 0x28
-;   ring 2 level 1, dark red 0x04        (only existing palette colors, no dac writes needed)
-; collision_timer (30 down to 1) drives it:
-;   the border is (timer + 3) / 4 words thick, so 16 px at the hit, shrinking down to 2 px
-;   the density steps down too, level 3 from timer 20 up, level 2 down to 10, then only level 1
-; the dither is a 2x2 bayer pattern done with word masks (two pixels per read, and, or, write)
-; rows 0 to 151 only, the hood and dash cover the rest
+; cracked windshield glass fracture (crash effect)
+; called at the top of draw_bonnet so it lands on the finished 3D world
+; and the hood and HUD still draw on top of it (rows 0 to 151 only)
+;
+; simulates high-impact cracked windshield safety glass:
+;   - impact epicenter at (148, 146) right above the hood line
+;   - 5 radial fracture branches spreading across the windshield
+;   - concentric spiderweb connecting arcs and jagged spurs
+;   - embossed 3D glass look: bright white fracture line (0x0F) with
+;     adjacent shadow pixel (0x00) for sharp contrast against sky and road
+;   - shudders dynamically with bonnet_dx as the car frame rattles
+;   - decays smoothly as collision_timer counts down from 30 to 0
+;   - initial 2-frame bright starburst flash at the impact core
 ; ---
-DCF_LVL3_TIMER      equ 20          ; timer at or above this starts with three rings
-DCF_LVL2_TIMER      equ 10          ; at or above this (and below the one above) two rings
-
-dcf_tw      dw 0                    ; total thickness in words
-dcf_w       dw 0                    ; thickness of one ring in words
-dcf_b       dw 0                    ; outer edge of the ring being drawn, in words (bp is the inner one)
-dcf_A       dw 0                    ; the same two edges in pixels
-dcf_B       dw 0
-dcf_row     dw 0                    ; start offset of the row the side loop is on
-dcf_cnt     dw 0                    ; words per run
-dcf_lvl     db 0                    ; density level of the ring being drawn (3 = densest)
-dcf_mask    dw 0, 0                 ; what to keep of the world, [even row, odd row]
-dcf_red     dw 0, 0                 ; red pixels to put in, same order
-
 draw_crash_flash:
     cmp byte [cs:collision_timer], 0
-    jne dcf_go
+    jne dcf_active
     ret
-dcf_go:
+
+dcf_active:
     push ax
     push bx
     push cx
@@ -999,57 +988,61 @@ dcf_go:
     push bp
     push es
 
-    mov al, [cs:collision_timer]
-    xor ah, ah
-    mov bx, ax                          ; bx = timer
+    mov es, [cs:back_seg]
+    mov ch, al                          ; ch = collision_timer (preserved throughout loop)
+    mov bp, [cs:bonnet_dx]              ; bp = bonnet shudder offset
+    mov si, crack_table
 
-    ; how dense the outermost ring is, drops as the crash fades away
-    mov byte [cs:dcf_lvl], 3
-    cmp bl, DCF_LVL3_TIMER
-    jae dcf_lvl_ok
-    dec byte [cs:dcf_lvl]
-    cmp bl, DCF_LVL2_TIMER
-    jae dcf_lvl_ok
-    dec byte [cs:dcf_lvl]
-dcf_lvl_ok:
-    ; thickness in words = (timer + 3) / 4, one ring is a third of it (rounded up)
-    mov ax, bx
-    add ax, 3
-    mov cl, 4
-    div cl
-    xor ah, ah
-    mov [cs:dcf_tw], ax
-    add ax, 2
-    mov cl, 3
-    div cl
-    xor ah, ah
-    mov [cs:dcf_w], ax
+dcf_loop:
+    mov bx, [cs:si]                     ; x coordinate
+    cmp bx, 0xFFFF                      ; end marker
+    je dcf_done
+    mov di, [cs:si + 2]                 ; y coordinate
+    mov cl, [cs:si + 4]                 ; min_timer threshold
+    add si, 6
 
-    mov es, [cs:back_seg]       ; the back buffer, present copies it to the screen
-    cld
-    xor bp, bp                          ; bp = inner edge of the ring, starts at the screen edge
+    cmp ch, cl
+    jb dcf_loop                         ; decayed past this fracture point
 
-dcf_ring_loop:
-    cmp byte [cs:dcf_lvl], 0
-    je dcf_rings_done
-    cmp bp, [cs:dcf_tw]
-    jae dcf_rings_done
-    mov ax, bp
-    add ax, [cs:dcf_w]
-    cmp ax, [cs:dcf_tw]
-    jbe dcf_b_ok
-    mov ax, [cs:dcf_tw]                 ; last ring takes whatever is left
-dcf_b_ok:
-    mov [cs:dcf_b], ax
-    call dcf_set_masks
-    call dcf_draw_ring
-    mov bp, [cs:dcf_b]                  ; next ring starts where this one ended
-    cmp byte [cs:dcf_lvl], 1
-    je dcf_ring_loop                    ; never thinner than the faintest level, so the edge fades instead of cutting off
-    dec byte [cs:dcf_lvl]
-    jmp dcf_ring_loop
+    ; apply shudder: x = x + bonnet_dx
+    add bx, bp
+    cmp bx, 318
+    ja dcf_loop                         ; clamp bounds (unsigned catches < 0 and > 318)
 
-dcf_rings_done:
+    ; di = y * 320 + x (pure 8086: y <= 151, so y * 320 fits in ax)
+    mov ax, 320
+    mul di                              ; dx:ax = di * 320
+    add ax, bx
+    mov di, ax
+
+    ; draw white glass fracture pixel
+    mov byte [es:di], 0x0F
+    ; draw dark shadow pixel right next to it for etched 3D depth
+    mov byte [es:di + 1], 0x00
+    jmp dcf_loop
+
+dcf_done:
+    ; for the first 2 frames of impact (timer 29 or 30), add a bright white impact flash star at the epicenter
+    cmp ch, 29
+    jb dcf_exit
+    ; epicenter is at (148 + bonnet_dx, 146)
+    mov bx, 148
+    add bx, bp
+    cmp bx, 318
+    ja dcf_exit
+    mov ax, 320
+    mov di, 146
+    mul di
+    add ax, bx
+    mov di, ax
+    ; bright 3x3 starburst at the core
+    mov byte [es:di - 320], 0x0F
+    mov byte [es:di - 1], 0x0F
+    mov byte [es:di], 0x0F
+    mov byte [es:di + 1], 0x0F
+    mov byte [es:di + 320], 0x0F
+
+dcf_exit:
     pop es
     pop bp
     pop di
@@ -1058,151 +1051,49 @@ dcf_rings_done:
     pop cx
     pop bx
     pop ax
+dcf_ret:
     ret
 
 ; ---
-; fills dcf_mask / dcf_red for the level in dcf_lvl (2x2 bayer, red where the cell value < level)
-; a word is two pixels, the low byte is the left one
-;   level 3: even row both red, odd row right one red
-;   level 2: even row left one red, odd row right one red (checkerboard)
-;   level 1: even row left one red, odd row nothing
+; fracture table: dw x, y, min_timer
+; min_timer determines when the fracture pixel dissolves during recovery
+; table is terminated by dw 0xFFFF
 ; ---
-dcf_set_masks:
-    push ax
-    push dx
-    mov al, 0x28
-    cmp byte [cs:dcf_lvl], 2
-    jae dsm_col
-    mov al, 0x04                        ; the thin inner ring is dark red
-dsm_col:
-    mov ah, al
-    mov dx, ax                          ; dx = red in both pixels
-
-    and ax, 0x00FF                      ; red in the left pixel only
-    mov [cs:dcf_red], ax
-    mov word [cs:dcf_mask], 0xFF00
-    mov ax, dx
-    and ax, 0xFF00                      ; red in the right pixel only
-    mov [cs:dcf_red + 2], ax
-    mov word [cs:dcf_mask + 2], 0x00FF
-
-    cmp byte [cs:dcf_lvl], 3
-    jne dsm_not3
-    mov word [cs:dcf_mask], 0           ; level 3 even row, whole word red
-    mov [cs:dcf_red], dx
-dsm_not3:
-    cmp byte [cs:dcf_lvl], 1
-    jne dsm_done
-    mov word [cs:dcf_mask + 2], 0xFFFF  ; level 1 odd row, leave the world alone
-    mov word [cs:dcf_red + 2], 0
-dsm_done:
-    pop dx
-    pop ax
-    ret
-
-; ---
-; one run of stipple on the current row
-; in: di = start offset (even x), si = 0 for an even row or 2 for an odd row, dcf_cnt = words
-; keeps every register
-; ---
-dcf_run:
-    push ax
-    push bx
-    push cx
-    push dx
-    push di
-    mov dx, [cs:dcf_red + si]
-    or dx, dx
-    jz dcf_dr_done                      ; nothing to paint on this row
-    mov bx, [cs:dcf_mask + si]
-    mov cx, [cs:dcf_cnt]
-dcf_dr_loop:
-    mov ax, [es:di]                     ; two world pixels
-    and ax, bx                          ; keep the ones that stay
-    or ax, dx                           ; red in the other ones
-    stosw
-    loop dcf_dr_loop
-dcf_dr_done:
-    pop di
-    pop dx
-    pop cx
-    pop bx
-    pop ax
-    ret
-
-; ---
-; draws one ring, bp = inner edge and dcf_b = outer edge (both in words, so 2 px each)
-; a top strip over the full inner width, then a left and a right strip down to row 151
-; ---
-dcf_draw_ring:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
-
-    mov ax, bp
-    shl ax, 1
-    mov [cs:dcf_A], ax
-    mov ax, [cs:dcf_b]
-    shl ax, 1
-    mov [cs:dcf_B], ax
-
-    ; top strip: rows A to B - 1, from x = A to x = 320 - A
-    mov ax, [cs:dcf_A]
-    mov cx, 320
-    mul cx
-    add ax, [cs:dcf_A]
-    mov di, ax
-    mov ax, 160
-    sub ax, bp
-    sub ax, bp
-    mov [cs:dcf_cnt], ax
-    mov bx, [cs:dcf_A]                  ; bx = current row
-    mov cx, [cs:dcf_B]
-    sub cx, bx                          ; rows in the strip
-ddr_top_loop:
-    mov si, bx
-    and si, 1
-    shl si, 1
-    call dcf_run
-    add di, 320
-    inc bx
-    loop ddr_top_loop
-
-    ; side strips: rows B to 151
-    mov ax, [cs:dcf_B]
-    mov cx, 320
-    mul cx
-    mov [cs:dcf_row], ax
-    mov ax, [cs:dcf_b]
-    sub ax, bp
-    mov [cs:dcf_cnt], ax                ; words per side strip
-    mov bx, [cs:dcf_B]
-ddr_side_loop:
-    mov si, bx
-    and si, 1
-    shl si, 1
-    mov di, [cs:dcf_row]
-    add di, [cs:dcf_A]                  ; left strip starts at x = A
-    call dcf_run
-    mov di, [cs:dcf_row]
-    add di, 320
-    sub di, [cs:dcf_B]                  ; right strip starts at x = 320 - B
-    call dcf_run
-    add word [cs:dcf_row], 320
-    inc bx
-    cmp bx, 152
-    jb ddr_side_loop
-
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
-    ret
+crack_table:
+    ; impact epicenter core (stays longest, down to timer 1)
+    dw 148, 146, 1, 147, 146, 1, 149, 146, 1, 148, 145, 1
+    dw 148, 147, 1, 146, 146, 5, 150, 146, 5, 148, 144, 5
+    dw 148, 148, 5, 147, 145, 5, 149, 145, 5, 147, 147, 5
+    dw 149, 147, 5
+    ; radial 1 (up-left towards sky)
+    dw 145, 143, 8, 142, 140, 8, 138, 137, 8, 133, 134, 8
+    dw 128, 130, 8, 123, 126, 14, 117, 122, 14, 112, 118, 14
+    dw 106, 113, 14, 100, 108, 20, 95, 103, 20, 89, 97, 22
+    dw 84, 91, 24, 80, 85, 26
+    ; radial 2 (steep center-up)
+    dw 149, 141, 8, 148, 135, 8, 150, 128, 8, 152, 122, 14
+    dw 151, 114, 14, 153, 106, 14, 152, 98, 20, 154, 90, 20
+    dw 153, 81, 24, 155, 72, 26
+    ; radial 3 (up-right towards sky)
+    dw 153, 143, 8, 158, 139, 8, 164, 136, 8, 171, 132, 8
+    dw 178, 128, 8, 186, 123, 14, 194, 118, 14, 202, 113, 14
+    dw 209, 107, 14, 216, 101, 20, 221, 96, 22, 225, 92, 26
+    ; radial 4 (low left lateral wing)
+    dw 143, 146, 8, 136, 145, 8, 129, 146, 8, 121, 144, 14
+    dw 112, 145, 14, 103, 143, 20, 94, 142, 22, 85, 140, 24
+    ; radial 5 (low right lateral wing)
+    dw 154, 147, 8, 162, 146, 8, 171, 147, 8, 181, 145, 14
+    dw 192, 146, 14, 203, 144, 20, 214, 143, 24
+    ; spiderweb cross-arcs (inner & outer connecting rings)
+    dw 139, 136, 16, 143, 134, 16, 152, 133, 16, 157, 135, 16
+    dw 162, 138, 16, 135, 142, 18, 130, 140, 18, 165, 142, 18
+    dw 172, 140, 18, 119, 117, 22, 127, 114, 22, 136, 115, 22
+    dw 145, 116, 22, 163, 117, 22, 174, 120, 22, 184, 124, 22
+    dw 117, 134, 24, 110, 137, 24, 190, 135, 24, 199, 138, 24
+    ; fracture spurs
+    dw 124, 129, 22, 119, 132, 24, 185, 126, 22, 190, 128, 24
+    dw 150, 102, 22, 145, 100, 24
+    dw 0xFFFF                           ; end of table
 
 ; ---
 ; draw all 3 traffic obstacle cars sorted back to front

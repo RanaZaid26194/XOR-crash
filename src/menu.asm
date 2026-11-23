@@ -11,7 +11,7 @@
 ; the road demo borrows the world variables (speed, lane, scroll, traffic), so mn_enter
 ; keeps a copy on the first menu frame and mn_leave puts it back when a level starts
 
-MN_SPEED    equ 60              ; how fast the demo traffic rolls by in the menu
+MN_SPEED    equ 48              ; how fast the demo traffic rolls by in the menu (smooth arcade drift)
 
 draw_menu:
     pusha
