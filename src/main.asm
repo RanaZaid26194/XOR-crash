@@ -28,6 +28,8 @@ start:
     call init_palette
     call init_road_depth        ; one time depth table for the lane dashes
 
+    jmp game_loop               ; jump over the TEMP block below, it is data and a routine, not startup code
+
 ; ---
 ; TEMP: only here so I can test the menu before Zaid pushes his part
 ; delete this whole block (game_mode, reset_level, and the menu check at the top of the

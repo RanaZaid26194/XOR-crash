@@ -188,13 +188,18 @@ fb_cols_set:
 ; button in the middle of the hub. every edge is hard so nothing looks blurry
 ; the hub is orange, it uses the hood's palette slots 0xF9 and 0xF8 from scene.asm
 ; no right spoke, it ran into Zaid's black side pillar
+; the wheel turns with the arrow keys: straight, left about 30 degrees or right
+; the rim and the hub are round so they look the same turned or not, so the
+; rim carries turning marks to show the turn: 8 light marks every 45 degrees
+; (the one at 12 o'clock is yellow) and the light arc, all of them turn with
+; the wheel. the spokes and the two pads turn too (whl_gap)
+; every pixel that is not hub or plain rim is turned back by whl_rot to find
+; where it sits on a straight wheel, and the shapes are checked there
 ; ---
 draw_steering_wheel:
     pusha
 
-    ; spokes go down first, the rim and the hub get drawn over their ends
-    mov bp, whl_spokes
-    call draw_rects
+    call whl_set_angle          ; sin and cos for the turn we want right now
 
     mov bp, -43             ; bp = dy
 whl_row:
@@ -217,14 +222,10 @@ whl_col:
     cmp ax, 210
     jbe whl_plot            ; hub outline, black
     cmp ax, 900
-    jb whl_next             ; empty space between hub and rim
+    jb whl_gap              ; between hub and rim, only spokes and pads can be here
     cmp ax, 1740
     ja whl_next             ; outside the rim
-    cmp ax, 1260
-    jb whl_plot             ; plain black rim
-    cmp ax, 1482
-    ja whl_plot
-    jmp whl_arc             ; this stretch of the rim might get the light arc
+    jmp whl_rim             ; the rim, with its turning marks and the light arc
 whl_btn:
     mov si, 0x07            ; centre button, back to the original light gray
     jmp whl_plot
@@ -253,55 +254,206 @@ whl_next:
     cmp bp, 20
     jle whl_row
 
-    ; two little button pads on the left spoke
-    mov bp, whl_pads
-    call draw_rects
-
     popa
     ret
 
 ; ---
-; the light arc on the upper left of the rim (belongs to draw_steering_wheel)
-; comes in with ax = d, di = dx, bp = dy, si = 0 and always goes back to whl_plot
+; whl_rot: turns the pixel (di = dx, bp = dy) back by the wheel angle
+; returns ax = straight dx, bx = straight dy (where this pixel sits on a straight wheel)
+; sin and cos are scaled by 256, so the shift by 8 is a divide by 256
+; clobbers ax, bx, cx, dx
+; ---
+whl_rot:
+    mov ax, di
+    imul word [whl_cos]
+    mov bx, ax                  ; bx = dx * cos
+    mov ax, bp
+    imul word [whl_sin]
+    sub bx, ax                  ; dx * cos - dy * sin
+    add bx, 128                 ; rounds instead of always going down
+    mov cl, 8
+    sar bx, cl
+    mov [whl_sx], bx
+
+    mov ax, di
+    imul word [whl_sin]
+    mov bx, ax                  ; bx = dx * sin
+    mov ax, bp
+    imul word [whl_cos]
+    add bx, ax                  ; dx * sin + dy * cos
+    add bx, 128
+    sar bx, cl                  ; cl is still 8
+
+    mov ax, [whl_sx]            ; ax = straight dx, bx = straight dy
+    ret
+
+; ---
+; whl_rim: pixel on the rim (belongs to draw_steering_wheel)
+; comes in with ax = d, di = dx, bp = dy, si = 0, always goes on to whl_plot
+; the pixel is turned back to the straight wheel (whl_rot), then:
+;   inner band (d 950 to 1250): turning marks, 3 px wide, every 45 degrees
+;       straight up (12 o'clock) = yellow, so you can see where the top went
+;       the other seven = light gray
+;   middle band (d 1260 to 1482): the light arc on the upper left
+;   everything else stays black
+; ---
+whl_rim:
+    mov [whl_d], ax
+    call whl_rot                ; ax = straight dx, bx = straight dy
+
+    cmp word [whl_d], 1250
+    ja whl_rim_mid
+    cmp word [whl_d], 950
+    jb whl_plot                 ; too close to the hub gap, plain black
+
+    mov cx, ax
+    cmp cx, 0
+    jge wr_ax
+    neg cx                      ; cx = |straight dx|
+wr_ax:
+    mov dx, bx
+    cmp dx, 0
+    jge wr_ay
+    neg dx                      ; dx = |straight dy|
+wr_ay:
+    cmp cx, 1
+    jbe whl_mark_v              ; vertical mark, up or down
+    cmp dx, 1
+    jbe whl_mark                ; horizontal mark, left or right
+    sub cx, dx                  ; diagonal: |dx| and |dy| about the same
+    cmp cx, 0
+    jge wr_diff
+    neg cx
+wr_diff:
+    cmp cx, 1
+    jbe whl_mark
+    jmp whl_plot                ; plain black rim
+
+whl_mark_v:
+    cmp bx, 0
+    jge whl_mark                ; down, normal mark
+    mov si, 0x0E                ; up, yellow marker
+    jmp whl_plot
+whl_mark:
+    mov si, 0x07
+    jmp whl_plot
+
+whl_rim_mid:
+    cmp word [whl_d], 1260
+    jb whl_plot
+    cmp word [whl_d], 1482
+    ja whl_plot                 ; outer black edge of the rim
+
+; ---
+; the light arc on the upper left of the rim, now turned with the wheel
+; ax = straight dx, bx = straight dy
 ; only pixels with dx and dy both negative count, and the slope |dy| / |dx|
 ; has to be between about 7/8 and 4, so it sits between 10 and 12 o'clock
 ; ---
-whl_arc:
-    cmp di, 0
-    jge whl_arc_no
-    cmp bp, 0
-    jge whl_arc_no
-    mov cx, di
-    neg cx                  ; cx = |dx|
-    mov bx, bp
-    neg bx                  ; bx = |dy|
-    shl cx, 1
-    shl cx, 1               ; cx = 4 * |dx|
-    cmp bx, cx
-    ja whl_arc_no           ; too steep, that is up near the top
-    shr cx, 1
-    shr cx, 1               ; cx = |dx| again
+    cmp ax, 0
+    jge whl_plot
+    cmp bx, 0
+    jge whl_plot
+    mov cx, ax
+    neg cx                      ; cx = |dx|
+    mov dx, bx
+    neg dx                      ; dx = |dy|
+    mov ax, cx
+    shl ax, 1
+    shl ax, 1                   ; ax = 4 * |dx|
+    cmp dx, ax
+    ja whl_plot                 ; too steep, that is up near the top
+    mov ax, dx
+    shl ax, 1
+    shl ax, 1
+    shl ax, 1                   ; ax = 8 * |dy|
+    mov bx, cx
     shl bx, 1
     shl bx, 1
-    shl bx, 1               ; bx = 8 * |dy|
-    add bx, cx              ; 8 * |dy| + |dx|
-    shl cx, 1
-    shl cx, 1
-    shl cx, 1               ; cx = 8 * |dx|
-    cmp bx, cx
-    jb whl_arc_no           ; too flat, that is down by the left side
-    cmp ax, 1332
+    shl bx, 1
+    sub bx, cx                  ; bx = 7 * |dx|
+    cmp ax, bx
+    jb whl_plot                 ; too flat, that is down by the left side
+    cmp word [whl_d], 1332
     jb whl_arc_dim
-    cmp ax, 1406
+    cmp word [whl_d], 1406
     jbe whl_arc_lit
 whl_arc_dim:
-    mov si, 0x08            ; soft gray on the two outer pixel rows
+    mov si, 0x08                ; soft gray on the two outer pixel rows
     jmp whl_plot
 whl_arc_lit:
-    mov si, 0x07            ; bright centre line
+    mov si, 0x07                ; bright centre line
     jmp whl_plot
-whl_arc_no:
+
+; ---
+; whl_gap: pixel between the hub and the rim (belongs to draw_steering_wheel)
+; di = dx, bp = dy from the wheel centre, goes back to whl_plot or whl_next
+; the pixel is turned back by the wheel angle (whl_rot) to find where it sits on a
+; straight wheel, then the spoke and pad boxes are checked there (all in dx, dy now):
+;   left spoke  dx up to -9, dy -4 to 3     bottom spoke  dx -5 to 5, dy from 7
+;   pads        dx -24 to -22 and -19 to -17, dy -2 to 1
+; the spokes are a lighter gray now (0x18) so you can see them turn
+; ---
+whl_gap:
+    call whl_rot                ; ax = straight dx, bx = straight dy
+
+    ; pads first, they sit on top of the spoke
+    cmp bx, -2
+    jl whl_spoke_l
+    cmp bx, 1
+    jg whl_spoke_l
+    cmp ax, -24
+    jl whl_spoke_l
+    cmp ax, -22
+    jle whl_pad
+    cmp ax, -19
+    jl whl_spoke_l
+    cmp ax, -17
+    jg whl_spoke_l
+whl_pad:
+    mov si, 0x07
     jmp whl_plot
+
+whl_spoke_l:
+    cmp bx, -4
+    jl whl_spoke_b
+    cmp bx, 3
+    jg whl_spoke_b
+    cmp ax, -9
+    jg whl_spoke_b
+    mov si, 0x18
+    jmp whl_plot
+
+whl_spoke_b:
+    cmp bx, 7
+    jl whl_next
+    cmp ax, -5
+    jl whl_next
+    cmp ax, 5
+    jg whl_next
+    mov si, 0x18
+    jmp whl_plot
+
+; ---
+; whl_set_angle: picks sin and cos for whl_turn (0 straight, 1 left, 2 right)
+; about 30 degrees, so sin = 128 and cos = 222 (the real values times 256)
+; a left turn is the wheel going anticlockwise, right is the same with sin flipped
+; ---
+whl_set_angle:
+    push ax
+    mov word [whl_cos], 256     ; straight
+    mov word [whl_sin], 0
+    mov al, [whl_turn]
+    cmp al, 0
+    je wsa_done
+    mov word [whl_cos], 222
+    mov word [whl_sin], 128     ; left
+    cmp al, 1
+    je wsa_done
+    mov word [whl_sin], -128    ; right
+wsa_done:
+    pop ax
+    ret
 
 ; ---
 ; Element 9: accelerator and brake pedals, bottom left
@@ -1313,6 +1465,11 @@ reset_hud_state:
     mov byte [pedal_acc_pos], 0
     mov byte [pedal_brk_pos], 0
 
+    ; steering wheel back to straight
+    mov byte [whl_key], 0
+    mov byte [whl_hold], 0
+    mov byte [whl_turn], 0
+
     ; indicators, the car starts in the middle lane
     mov byte [ind_state], 0
     mov word [ind_timer], 0
@@ -1330,13 +1487,11 @@ reset_hud_state:
     pop ax
     ret
 
-; steering wheel rects
-whl_spokes dw 262, 175, 29, 8, 0x14     ; left spoke
-           dw 294, 186, 11, 14, 0x14    ; bottom spoke
-           dw 0xFFFF
-whl_pads   dw 275, 177, 3, 4, 0x08      ; two little button pads on the left spoke
-           dw 280, 177, 3, 4, 0x08
-           dw 0xFFFF
+; steering wheel scratch, whl_turn itself lives in input.asm
+whl_sin dw 0
+whl_cos dw 256
+whl_sx  dw 0
+whl_d   dw 0            ; d of the rim pixel being drawn (whl_rim)
 
 ; ---
 ; data

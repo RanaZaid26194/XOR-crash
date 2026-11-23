@@ -146,18 +146,18 @@ The time bar, distance and score text and the traffic positions stay as they are
 #### Ahsan's part: Instruments & Wheel Look (`src/hud.asm`)
 - [ ] Speedometer: a round dial from 0 to 200 km/h with a needle that follows `player_speed` and the digital number below it.
 - [ ] Fuel gauge: a round dial from E to F with a needle that follows `fuel_level`, and a fuel icon that turns red when fuel is low.
-- [ ] Indicators and hazard: the green arrows light up when the player moves toward that side, the red triangle in the middle is the hazard light and can stay off (reuses `ind_state`).
+- [x] Indicators and hazard: the green arrows light up when the player moves toward that side, the red triangle in the middle is the hazard light and can stay off (reuses `ind_state`).
 - [ ] Lane guide arrows: a small panel at the top with one arrow per lane, the arrow of the lane the car is in is highlighted (reads `player_lane`).
 - [ ] Gear box at the bottom left: shows `D` when driving and `R` while reversing (reads `reverse_flag`).
-- [ ] Steering wheel in the original look (dark rim with the center cap), in the same place as now.
+- [x] Steering wheel in the original look (dark rim with the center cap), in the same place as now.
 
 ### Bonus 2: Steering Wheel Movement (+5 marks)
 Works on the simple layout and on the original layout. It is Ahsan's part because the wheel is drawn in `hud.asm` and the keys are read in `input.asm`.
 
 #### Ahsan's part: Wheel Turn (`src/hud.asm`, `src/input.asm`)
-- [ ] Turn: while Left or Right Arrow is pressed, draw the wheel turned about 20 degrees in that direction.
-- [ ] Return: when the key is released, the wheel goes back to straight.
-- [ ] Three fixed drawings (straight, left, right) are enough, picked from the key state that `input.asm` already keeps.
+- [x] Turn: while Left or Right Arrow is pressed, draw the wheel turned about 20 degrees in that direction.
+- [x] Return: when the key is released, the wheel goes back to straight.
+- [x] Three fixed drawings (straight, left, right) are enough, picked from the key state that `input.asm` already keeps.
 
 ### Even split of the bonus work
 Everything drawn in the world (buildings, bonnet, lane markings, parking look, car look) is Zaid's, and everything on the dashboard and HUD (dials, indicators, lane arrows, gear box, wheel and its turning) is Ahsan's, the same layers as Phase 2. If one side finishes early, that person helps with the other side's list so both parts are ready before the deadline and both partners can explain everything in the presentation.

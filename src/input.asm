@@ -21,6 +21,17 @@ PED_DEPTH       equ 5
 pedal_acc_pos   db 0
 pedal_brk_pos   db 0
 
+; steering wheel for the hud, same idea as the pedals: real key down / key up from port 0x60
+; left arrow 0x4B / 0xCB, right arrow 0x4D / 0xCD
+; whl_key  = which arrow is held right now (0 none, 1 left, 2 right)
+; whl_turn = what the wheel shows (0 straight, 1 left, 2 right), hud.asm reads this one
+; a lane change is only a quick tap, so the wheel stays turned for WHL_HOLD more frames
+; after the key is let go, or you would barely see it move (0 = straight right away)
+WHL_HOLD        equ 10
+whl_key         db 0
+whl_turn        db 0
+whl_hold        db 0
+
 ; ---
 ; scan_pedals: once per frame, updates pedal_acc and pedal_brk
 ; the port always holds the last key event, so a state only changes when its own
@@ -51,16 +62,67 @@ scp_not_up_rel:
     jmp scp_done
 scp_not_space:
     cmp al, 0xB9
-    jne scp_done
+    jne scp_not_brk_rel
     mov byte [pedal_brk], 0
+    jmp scp_done
+scp_not_brk_rel:
+    cmp al, 0x4B
+    jne scp_not_left
+    mov byte [whl_key], 1
+    jmp scp_done
+scp_not_left:
+    cmp al, 0x4D
+    jne scp_not_right
+    mov byte [whl_key], 2
+    jmp scp_done
+scp_not_right:
+    cmp al, 0xCB
+    jne scp_not_left_rel
+    cmp byte [whl_key], 1       ; only let go if it was this one that was held
+    jne scp_done
+    mov byte [whl_key], 0
+    jmp scp_done
+scp_not_left_rel:
+    cmp al, 0xCD
+    jne scp_done
+    cmp byte [whl_key], 2
+    jne scp_done
+    mov byte [whl_key], 0
     jmp scp_done
 
 scp_clear:
     mov byte [pedal_acc], 0
     mov byte [pedal_brk], 0
+    mov byte [whl_key], 0
+    mov byte [whl_hold], 0
 
 scp_done:
+    call whl_update
     call ped_animate
+    pop ax
+    ret
+
+; ---
+; whl_update: once per frame, turns whl_key into whl_turn
+; while an arrow is held the wheel follows it, after that it waits WHL_HOLD frames
+; and then goes back to straight
+; ---
+whl_update:
+    push ax
+    mov al, [whl_key]
+    cmp al, 0
+    je wu_free
+    mov [whl_turn], al
+    mov byte [whl_hold], WHL_HOLD
+    jmp wu_done
+wu_free:
+    cmp byte [whl_hold], 0
+    je wu_straight
+    dec byte [whl_hold]         ; still showing the last turn
+    jmp wu_done
+wu_straight:
+    mov byte [whl_turn], 0
+wu_done:
     pop ax
     ret
 
