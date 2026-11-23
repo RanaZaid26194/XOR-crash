@@ -331,7 +331,7 @@ update_road_scroll:
 
     mov ax, [cs:player_speed]
     mov bx, SCROLL_GAIN
-    mul bx                      ; speed is at most 120 so dx is always 0
+    mul bx                      ; speed is at most 120 so dx stays 0
     add ax, [cs:road_scroll_accum]
     and ax, 0x0FFF              ; wrap at one dash period
     mov [cs:road_scroll_accum], ax
@@ -1730,15 +1730,21 @@ tc_shift_pos:
     call tc_atleast
     mov [cs:tc_bump], ax
 
-    mov ax, [cs:tc_w]           ; cabin is 3 / 4 of the width, centered
+    ; cabin is 3/4 of width, parity matched to tc_w so (w - cw) is even
+    mov ax, [cs:tc_w]
     mulc 3
     shr ax, 1
     shr ax, 1
-    mov [cs:tc_cw], ax
-    shr ax, 1
-    mov bx, [cs:tc_xm]
-    sub bx, ax
-    mov [cs:tc_cx], bx
+    mov bx, ax
+    mov ax, [cs:tc_w]
+    and ax, 1
+    and bx, 0xFFFE
+    or bx, ax
+    mov [cs:tc_cw], bx
+    shr bx, 1
+    mov ax, [cs:tc_xm]
+    sub ax, bx
+    mov [cs:tc_cx], ax
 
     mov ax, [cs:tc_w]           ; taillights
     divc 6
@@ -1752,11 +1758,17 @@ tc_shift_pos:
     call tc_atleast
     mov [cs:tc_tlh], ax
 
-    mov ax, [cs:tc_w]           ; license plate
+    ; license plate width parity matched to tc_w so (w - pw) is even
+    mov ax, [cs:tc_w]
     divc 5
     mov bx, 3
     call tc_atleast
-    mov [cs:tc_pw], ax
+    mov bx, ax
+    mov ax, [cs:tc_w]
+    and ax, 1
+    and bx, 0xFFFE
+    or bx, ax
+    mov [cs:tc_pw], bx
     mov ax, [cs:tc_h]
     divc 9
     mov bx, 1
@@ -1786,6 +1798,14 @@ tc_shift_pos:
 tc_small_glass:
     inc ax
     sub cx, 2
+    jg tc_glass_set             ; more than 0 rows left, keep them
+    ; ensure at least 1px glass height if gw >= 4
+    cmp word [cs:tc_gw], 4
+    jl tc_glass_zero
+    mov cx, 1
+    jmp tc_glass_set
+tc_glass_zero:
+    xor cx, cx
 tc_glass_set:
     mov [cs:tc_gy], ax
     mov [cs:tc_gh], cx
@@ -1811,21 +1831,35 @@ tc_colors:
     ret
 
 ; ---
-; shadow, undercarriage, lower body with its lit edge, bumper, side shade, trunk seam, plate
+; shadow, undercarriage, lower body with its lit edge, bumper, chrome trim, side shade, trunk seam, plate
 ; ---
 tc_paint_body:
-    ; ground shadow, a bit wider than the car
+    ; 1. ground shadow, the row right under the tires (0x15), the black under the body is the core
+    ; row y - 1 is covered by tires and underbody so the shadow has to start on row y to be seen
     mov ax, [cs:tc_xl]
     dec ax
     mov bx, [cs:tc_y]
-    dec bx
     mov cx, [cs:tc_w]
     add cx, 2
-    mov dx, 2
+    mov dx, 1
     mov si, 0x15
     call tc_fill
 
-    ; dark strip under the body, between the tires
+    ; 1b. faint falloff one row lower on bigger cars (0x17, still darker than the asphalt)
+    cmp word [cs:tc_w], 24
+    jl tc_no_shadow_falloff
+    mov ax, [cs:tc_xl]
+    inc ax
+    mov bx, [cs:tc_y]
+    inc bx
+    mov cx, [cs:tc_w]
+    sub cx, 2
+    mov dx, 1
+    mov si, 0x17
+    call tc_fill
+tc_no_shadow_falloff:
+
+    ; 2. dark strip under the body, between the tires
     mov dx, [cs:tc_th]
     shr dx, 1
     mov bx, [cs:tc_y]
@@ -1838,15 +1872,39 @@ tc_paint_body:
     mov si, 0x00
     call tc_fill
 
-    ; lower body
+    ; 2b. chrome exhaust tips on wider cars (th >= 4, w ~ 32+)
+    cmp word [cs:tc_th], 4
+    jl tc_no_exhaust
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_tw]
+    inc ax
+    mov bx, [cs:tc_y]
+    sub bx, dx
+    mov cx, 2
+    mov dx, 1
+    mov si, 0x1B
+    call tc_fill
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    sub ax, [cs:tc_tw]
+    sub ax, 3
+    mov cx, 2
+    mov dx, 1
+    mov si, 0x1B
+    call tc_fill
+tc_no_exhaust:
+
+    ; 3. lower body: starts at y0 + 1 (leaving row y0 for rounded trunk shoulders)
     mov ax, [cs:tc_xl]
     mov bx, [cs:tc_y0]
+    inc bx
     mov cx, [cs:tc_w]
     mov dx, [cs:tc_bh]
+    dec dx
     mov si, [cs:tc_col]
     call tc_fill
 
-    ; trunk edge catching the light
+    ; 4. trunk edge catching the light (xl+1, w-2, leaves corners empty for rounding)
     mov ax, [cs:tc_xl]
     inc ax
     mov bx, [cs:tc_y0]
@@ -1856,7 +1914,7 @@ tc_paint_body:
     mov si, [cs:tc_hi]
     call tc_fill
 
-    ; bumper
+    ; 5. bumper (dark lower shade)
     mov ax, [cs:tc_xl]
     mov bx, [cs:tc_y0]
     add bx, [cs:tc_bh]
@@ -1866,20 +1924,44 @@ tc_paint_body:
     mov si, [cs:tc_sh]
     call tc_fill
 
-    ; right side is away from the light
+    ; 5b. gleaming chrome bumper strip (0x1B) on w >= 24 when bump >= 2
+    cmp word [cs:tc_w], 24
+    jl tc_no_bumper_chrome
+    cmp word [cs:tc_bump], 2
+    jl tc_no_bumper_chrome
+    mov ax, [cs:tc_xl]
+    inc ax
+    mov bx, [cs:tc_y0]
+    add bx, [cs:tc_bh]
+    sub bx, [cs:tc_bump]
+    mov cx, [cs:tc_w]
+    sub cx, 2
+    mov dx, 1
+    mov si, 0x1B                ; chrome bumper highlight
+    call tc_fill
+tc_no_bumper_chrome:
+
+    ; 6. right side shade (away from light, width max(1, w/16))
+    mov ax, [cs:tc_w]
+    shr ax, 1
+    shr ax, 1
+    shr ax, 1
+    shr ax, 1                   ; ax = w / 16
+    mov bx, 1
+    call tc_atleast             ; at least 1px wide
+    mov cx, ax
     mov ax, [cs:tc_xl]
     add ax, [cs:tc_w]
-    dec ax
+    sub ax, cx
     mov bx, [cs:tc_y0]
     inc bx
-    mov cx, 1
     mov dx, [cs:tc_bh]
     sub dx, [cs:tc_bump]
     dec dx
     mov si, [cs:tc_sh]
     call tc_fill
 
-    ; trunk seam, only on cars big enough to show one
+    ; 7. trunk seam, only on cars big enough to show one
     cmp word [cs:tc_w], 28
     jl tc_no_seam
     mov ax, [cs:tc_xl]
@@ -1898,28 +1980,79 @@ tc_paint_body:
     call tc_fill
 tc_no_seam:
 
-    ; license plate just over the bumper
+    ; 8. license plate with distance LOD
+    ; centered plate X position
     mov ax, [cs:tc_pw]
     shr ax, 1
     mov cx, [cs:tc_xm]
-    sub cx, ax
+    sub cx, ax                  ; cx = plate X
+
+    cmp word [cs:tc_w], 24
+    jge tc_plate_detailed
+
+    ; --- LOD 0 (w < 24): subtle chrome tag, 1 row, no bright pop ---
     mov ax, cx
     mov bx, [cs:tc_y0]
     add bx, [cs:tc_bh]
     sub bx, [cs:tc_bump]
+    sub bx, 1
+    mov cx, [cs:tc_pw]
+    mov dx, 1
+    mov si, 0x1B                ; subtle chrome tag
+    call tc_fill
+    ret
+
+tc_plate_detailed:
+    ; --- LOD 1 (w >= 24): dark recess cavity + white plate ---
+    mov ax, cx
+    dec ax
+    mov bx, [cs:tc_y0]
+    add bx, [cs:tc_bh]
+    sub bx, [cs:tc_bump]
     sub bx, [cs:tc_ph]
+    dec bx
+    mov cx, [cs:tc_pw]
+    add cx, 2
+    mov dx, [cs:tc_ph]
+    inc dx
+    mov si, 0x14                ; dark recess
+    call tc_fill
+
+    ; centered white license plate (0x0F)
+    inc ax
+    inc bx
     mov cx, [cs:tc_pw]
     mov dx, [cs:tc_ph]
-    mov si, 0x0F
+    mov si, 0x0F                ; white plate
     call tc_fill
+
+    ; plate characters on near cars (w >= 36)
+    cmp word [cs:tc_w], 36
+    jl tc_plate_done
+    cmp word [cs:tc_pw], 8
+    jl tc_plate_done
+    push ax
+    push bx
+    inc bx
+    add ax, 2
+    mov cx, 1
+    mov dx, 1
+    mov si, 0x14
+    call tc_fill
+    add ax, [cs:tc_pw]          ; second dot mirrors the first one, also when pw is odd
+    sub ax, 5
+    call tc_fill
+    pop bx
+    pop ax
+tc_plate_done:
     ret
 
 ; ---
 ; cabin: roof cap one pixel narrower on each side, the main block, a flare where it meets the
-; trunk, a shaded right side, the rear window with its sky reflections and the high brake light
+; trunk, side mirrors, shaded right side, rear window with clean diagonal reflection & HMSL
 ; ---
 tc_paint_cabin:
-    ; roof cap
+    ; roof cap, lit
     mov ax, [cs:tc_cx]
     inc ax
     mov bx, [cs:tc_yt]
@@ -1929,13 +2062,31 @@ tc_paint_cabin:
     mov si, [cs:tc_hi]
     call tc_fill
 
-    ; cabin block
+    ; tall cabins (hc >= 8) get a second roof row in body color, same slim width, so the roof
+    ; slopes into the pillars and a frame is left above the glass
+    ; bp keeps the number of roof rows until the shaded side is done
+    mov bp, 1
+    cmp word [cs:tc_hc], 8
+    jl tc_cap_rows_ok
+    inc bp
     mov ax, [cs:tc_cx]
+    inc ax
     mov bx, [cs:tc_yt]
     inc bx
     mov cx, [cs:tc_cw]
+    sub cx, 2
+    mov dx, 1
+    mov si, [cs:tc_col]
+    call tc_fill
+tc_cap_rows_ok:
+
+    ; cabin block, starts right under the roof rows
+    mov ax, [cs:tc_cx]
+    mov bx, [cs:tc_yt]
+    add bx, bp
+    mov cx, [cs:tc_cw]
     mov dx, [cs:tc_hc]
-    dec dx
+    sub dx, bp
     mov si, [cs:tc_col]
     call tc_fill
 
@@ -1954,19 +2105,53 @@ tc_paint_cabin:
     call tc_fill
 tc_no_flare:
 
-    ; shaded right side of the cabin
+    ; side mirrors on wide/close cars (tc_w >= 28)
+    cmp word [cs:tc_w], 28
+    jl tc_no_mirrors
+    ; left mirror
+    mov ax, [cs:tc_cx]
+    sub ax, 2
+    mov bx, [cs:tc_y0]
+    sub bx, 2
+    mov cx, 2
+    mov dx, 2
+    mov si, [cs:tc_sh]
+    call tc_fill
+    mov dx, 1
+    mov si, 0x1B                ; mirror top highlight
+    call tc_fill
+    ; right mirror
+    mov ax, [cs:tc_cx]
+    add ax, [cs:tc_cw]
+    mov bx, [cs:tc_y0]
+    sub bx, 2
+    mov cx, 2
+    mov dx, 2
+    mov si, [cs:tc_sh]
+    call tc_fill
+    mov dx, 1
+    mov si, 0x1B
+    call tc_fill
+tc_no_mirrors:
+
+    ; shaded right side of the cabin, starts under the cap so the sloped roof corner stays clean
     mov ax, [cs:tc_cx]
     add ax, [cs:tc_cw]
     dec ax
     mov bx, [cs:tc_yt]
-    inc bx
+    add bx, bp
     mov cx, 1
     mov dx, [cs:tc_hc]
-    sub dx, 2
+    sub dx, bp
+    dec dx
     mov si, [cs:tc_sh]
     call tc_fill
 
-    ; rear window
+    ; rear window (tinted dark glass 0x14)
+    cmp word [cs:tc_gh], 1
+    jge tc_has_glass
+    ret
+tc_has_glass:
     mov ax, [cs:tc_gx]
     mov bx, [cs:tc_gy]
     mov cx, [cs:tc_gw]
@@ -1974,54 +2159,128 @@ tc_no_flare:
     mov si, 0x14
     call tc_fill
 
-    ; sky reflection, top row of the glass (needs 2 rows so some glass stays dark)
-    cmp word [cs:tc_gh], 2
-    jl tc_glass_done
-    mov ax, [cs:tc_gx]
-    inc ax
+    ; sky glint, a streak leaning like a slash, needs 4 glass rows so some dark glass is left
+    cmp word [cs:tc_gh], 4
+    jl tc_no_streak
+    mov bp, [cs:tc_gh]
+    sub bp, 2                   ; last two rows stay clean for the brake light
+    mov ax, [cs:tc_gw]
+    mov bx, ax
+    shr ax, 1
+    shr bx, 1
+    shr bx, 1
+    shr bx, 1
+    add ax, bx                  ; a bit past the middle of the glass
+    add ax, [cs:tc_gx]
     mov bx, [cs:tc_gy]
-    mov cx, [cs:tc_gw]
-    shr cx, 1
+tc_streak_a:
+    mov cx, 2
     mov dx, 1
-    mov si, 0x4D
+    mov si, 0x1B                ; silver/whitish-gray glass reflection
     call tc_fill
+    dec ax                      ; one pixel left per row, that is the lean
+    inc bx
+    dec bp
+    jnz tc_streak_a
 
-    ; a second shorter streak one row lower and further right, that makes it look slanted
-    cmp word [cs:tc_gh], 3
-    jl tc_glass_done
+    ; thin second glint on taller glass, shorter and further left
+    cmp word [cs:tc_gh], 5
+    jl tc_no_streak
+    mov bp, [cs:tc_gh]
+    sub bp, 3
     mov ax, [cs:tc_gw]
     shr ax, 1
-    add ax, [cs:tc_gx]
+    shr ax, 1
     inc ax
+    add ax, [cs:tc_gx]
     mov bx, [cs:tc_gy]
-    inc bx
-    mov cx, [cs:tc_gw]
-    shr cx, 1
-    shr cx, 1
+tc_streak_b:
+    mov cx, 1
     mov dx, 1
-    mov si, 0x4D
+    mov si, 0x1B                ; silver/whitish-gray reflection
     call tc_fill
-
-    ; high mounted brake light on the bottom of the glass, only on the wide cars
-    cmp word [cs:tc_gw], 14
-    jl tc_glass_done
-    mov ax, [cs:tc_xm]
     dec ax
+    inc bx
+    dec bp
+    jnz tc_streak_b
+tc_no_streak:
+
+    ; rear wiper blade on very wide glass (gh >= 6 and w >= 36)
+    cmp word [cs:tc_gh], 6
+    jl tc_no_wiper
+    cmp word [cs:tc_w], 36
+    jl tc_no_wiper
+    mov ax, [cs:tc_xm]
+    add ax, 3
+    mov bx, [cs:tc_gy]
+    add bx, [cs:tc_gh]
+    sub bx, 2
+    mov cx, 5
+    mov dx, 1
+    mov si, 0x00                ; wiper blade
+    call tc_fill
+    mov ax, [cs:tc_xm]
+    add ax, 3
+    inc bx
+    mov cx, 1
+    mov dx, 1
+    call tc_fill                ; wiper pivot, inner end of the blade
+tc_no_wiper:
+
+    ; high mounted brake light (HMSL) on wide cars (gw >= 12, gh >= 3)
+    cmp word [cs:tc_gw], 12
+    jl tc_glass_done
+    cmp word [cs:tc_gh], 3
+    jl tc_glass_done
+    ; width matches parity (odd w gets an odd bar), and the bar is longer on big glass
+    mov cx, 2
+    cmp word [cs:tc_gw], 20
+    jl tc_hmsl_base
+    mov cx, 4
+tc_hmsl_base:
+    test byte [cs:tc_w], 1
+    jz tc_hmsl_w_ok
+    inc cx
+tc_hmsl_w_ok:
+    mov ax, cx
+    shr ax, 1
+    neg ax
+    add ax, [cs:tc_xm]
     mov bx, [cs:tc_gy]
     add bx, [cs:tc_gh]
     dec bx
-    mov cx, 3
     mov dx, 1
     mov si, [cs:tc_tl]
+    call tc_fill
+    ; hot spot in the middle of the bar if gw >= 20, 2px on even w and 1px on odd w
+    cmp word [cs:tc_gw], 20
+    jl tc_glass_done
+    mov cx, 2
+    test byte [cs:tc_w], 1
+    jz tc_hmsl_hot_ok
+    dec cx
+tc_hmsl_hot_ok:
+    mov ax, cx
+    shr ax, 1
+    neg ax
+    add ax, [cs:tc_xm]
+    mov si, [cs:tc_tc]
     call tc_fill
 tc_glass_done:
     ret
 
 ; ---
-; taillights in both corners of the trunk, lens first then a hot core on the bigger ones
+; taillights: LOD tiered (far: solid red; mid: red + center hot spot; near: amber split + red + hot spot)
 ; ---
 tc_paint_lights:
-    ; left lens
+    ; check if taillight is wide enough to split (tlw >= 5, w >= 28)
+    cmp word [cs:tc_tlw], 5
+    jl tc_solid_lights
+    jmp tc_split_lights
+
+tc_solid_lights:
+    ; === SOLID RED LENSES (w < 28) ===
+    ; left red lens
     mov ax, [cs:tc_xl]
     inc ax
     mov bx, [cs:tc_y0]
@@ -2031,7 +2290,7 @@ tc_paint_lights:
     mov si, [cs:tc_tl]
     call tc_fill
 
-    ; right lens
+    ; right red lens
     mov ax, [cs:tc_xl]
     add ax, [cs:tc_w]
     dec ax
@@ -2043,40 +2302,129 @@ tc_paint_lights:
     mov si, [cs:tc_tl]
     call tc_fill
 
-    ; cores
+    ; mid cars (tlw == 4): centered 1px hot spot
     cmp word [cs:tc_tlw], 4
-    jl tc_lights_done
-    cmp word [cs:tc_tlh], 3
-    jl tc_lights_done
+    jl tc_solid_done
+    cmp word [cs:tc_tlh], 2
+    jl tc_solid_done
+    ; left hot spot
     mov ax, [cs:tc_xl]
     add ax, 2
     mov bx, [cs:tc_y0]
-    add bx, 2
-    mov cx, [cs:tc_tlw]
-    sub cx, 2
+    add bx, 1
+    mov cx, 1
+    mov dx, 1
+    mov si, [cs:tc_tc]
+    call tc_fill
+    ; right hot spot
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    sub ax, 3
+    mov bx, [cs:tc_y0]
+    add bx, 1
+    mov cx, 1
+    mov dx, 1
+    mov si, [cs:tc_tc]
+    call tc_fill
+tc_solid_done:
+    ret
+
+tc_split_lights:
+    ; === SPLIT DUAL-ELEMENT TAILLIGHTS (tlw >= 5) ===
+    ; amber width: 2 px if tlw >= 7, else 1 px
+    mov bp, 1
+    cmp word [cs:tc_tlw], 7
+    jl tc_split_aw_ok
+    mov bp, 2
+tc_split_aw_ok:
+
+    ; LEFT TAILLIGHT:
+    ; 1. outer amber turn signal (at tc_xl + 1)
+    mov ax, [cs:tc_xl]
+    inc ax
+    mov bx, [cs:tc_y0]
+    inc bx
+    mov cx, bp                  ; amber width
     mov dx, [cs:tc_tlh]
-    sub dx, 2
+    mov si, 0x2A                ; amber turn signal
+    call tc_fill
+
+    ; 2. inner red brake light (at tc_xl + 1 + bp)
+    mov ax, [cs:tc_xl]
+    inc ax
+    add ax, bp
+    mov cx, [cs:tc_tlw]
+    sub cx, bp                  ; red width
+    mov si, [cs:tc_tl]          ; brake red
+    call tc_fill
+
+    ; RIGHT TAILLIGHT:
+    ; 1. outer amber turn signal (at right edge)
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    dec ax
+    sub ax, bp
+    mov bx, [cs:tc_y0]
+    inc bx
+    mov cx, bp
+    mov dx, [cs:tc_tlh]
+    mov si, 0x2A                ; amber turn signal
+    call tc_fill
+
+    ; 2. inner red brake light (to the left of amber)
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    dec ax
+    sub ax, [cs:tc_tlw]
+    mov cx, [cs:tc_tlw]
+    sub cx, bp                  ; red width
+    mov si, [cs:tc_tl]          ; brake red
+    call tc_fill
+
+    ; 3. centered bright hot spots inside the red sections
+    cmp word [cs:tc_tlh], 2
+    jl tc_lights_done
+
+    ; red width = tlw - bp. Center of red section:
+    ; left: xl + 1 + bp + ((tlw - bp) / 2)
+    mov ax, [cs:tc_tlw]
+    sub ax, bp
+    shr ax, 1                   ; (tlw - bp) / 2
+    add ax, [cs:tc_xl]
+    inc ax
+    add ax, bp
+    mov bx, [cs:tc_y0]
+    inc bx
+    mov cx, 1
+    mov dx, 1
+    mov si, [cs:tc_tc]          ; bright hot spot
+    call tc_fill
+
+    ; right: xl + w - 1 - tlw + ((tlw - bp - 1) / 2), the -1 mirrors the left one on even red widths
+    mov ax, [cs:tc_tlw]
+    sub ax, bp
+    dec ax
+    shr ax, 1
+    add ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    dec ax
+    sub ax, [cs:tc_tlw]
+    mov bx, [cs:tc_y0]
+    inc bx
+    mov cx, 1
+    mov dx, 1
     mov si, [cs:tc_tc]
     call tc_fill
 
-    mov ax, [cs:tc_xl]
-    add ax, [cs:tc_w]
-    sub ax, [cs:tc_tlw]
-    mov bx, [cs:tc_y0]
-    add bx, 2
-    mov cx, [cs:tc_tlw]
-    sub cx, 2
-    mov dx, [cs:tc_tlh]
-    sub dx, 2
-    mov si, [cs:tc_tc]
-    call tc_fill
 tc_lights_done:
     ret
 
 ; ---
 ; tires go last so they sit in front of the body corners
+; includes top-left ambient light and tire rounding
 ; ---
 tc_paint_tires:
+    ; left tire (black body)
     mov ax, [cs:tc_xl]
     mov bx, [cs:tc_y]
     sub bx, [cs:tc_th]
@@ -2085,6 +2433,7 @@ tc_paint_tires:
     mov si, 0x00
     call tc_fill
 
+    ; right tire (black body)
     mov ax, [cs:tc_xl]
     add ax, [cs:tc_w]
     sub ax, [cs:tc_tw]
@@ -2094,6 +2443,49 @@ tc_paint_tires:
     mov dx, [cs:tc_th]
     mov si, 0x00
     call tc_fill
+
+    ; top tread highlight on larger tires (th >= 3, tw >= 3)
+    cmp word [cs:tc_th], 3
+    jl tc_tires_done
+    cmp word [cs:tc_tw], 3
+    jl tc_tires_done
+
+    ; left tire top tread catching top-left light (0x16 gray)
+    mov ax, [cs:tc_xl]
+    mov bx, [cs:tc_y]
+    sub bx, [cs:tc_th]
+    mov cx, [cs:tc_tw]
+    mov dx, 1
+    mov si, 0x16                ; top tread highlight
+    call tc_fill
+
+    ; right tire top tread catching top-left light (0x16 gray)
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    sub ax, [cs:tc_tw]
+    mov bx, [cs:tc_y]
+    sub bx, [cs:tc_th]
+    mov cx, [cs:tc_tw]
+    mov dx, 1
+    mov si, 0x16
+    call tc_fill
+
+    ; round off the outer top corner of each tire on big cars (th >= 4), bumper shade shows through
+    cmp word [cs:tc_th], 4
+    jl tc_tires_done
+    mov ax, [cs:tc_xl]
+    mov bx, [cs:tc_y]
+    sub bx, [cs:tc_th]
+    mov cx, 1
+    mov dx, 1
+    mov si, [cs:tc_sh]
+    call tc_fill
+    mov ax, [cs:tc_xl]
+    add ax, [cs:tc_w]
+    dec ax
+    call tc_fill
+
+tc_tires_done:
     ret
 
 ; ---
@@ -2742,15 +3134,21 @@ pdc_vis:
     call tc_atleast
     mov [cs:tc_bump], ax
 
+    ; cabin is 3/4 of width, parity matched to tc_w so (w - cw) is even
     mov ax, [cs:tc_w]
     mulc 3
     shr ax, 1
     shr ax, 1
-    mov [cs:tc_cw], ax
-    shr ax, 1
-    mov bx, [cs:tc_xm]
-    sub bx, ax
-    mov [cs:tc_cx], bx
+    mov bx, ax
+    mov ax, [cs:tc_w]
+    and ax, 1
+    and bx, 0xFFFE
+    or bx, ax
+    mov [cs:tc_cw], bx
+    shr bx, 1
+    mov ax, [cs:tc_xm]
+    sub ax, bx
+    mov [cs:tc_cx], ax
 
     mov ax, [cs:tc_w]
     divc 6
@@ -2764,11 +3162,17 @@ pdc_vis:
     call tc_atleast
     mov [cs:tc_tlh], ax
 
+    ; license plate width parity matched to tc_w so (w - pw) is even
     mov ax, [cs:tc_w]
     divc 5
     mov bx, 3
     call tc_atleast
-    mov [cs:tc_pw], ax
+    mov bx, ax
+    mov ax, [cs:tc_w]
+    and ax, 1
+    and bx, 0xFFFE
+    or bx, ax
+    mov [cs:tc_pw], bx
     mov ax, [cs:tc_h]
     divc 9
     mov bx, 1
@@ -2797,6 +3201,13 @@ pdc_vis:
 pdc_sm_glass:
     inc ax
     sub cx, 2
+    jg pdc_gl_set               ; more than 0 rows left, keep them
+    cmp word [cs:tc_gw], 4
+    jl pdc_gl_zero
+    mov cx, 1
+    jmp pdc_gl_set
+pdc_gl_zero:
+    xor cx, cx
 pdc_gl_set:
     mov [cs:tc_gy], ax
     mov [cs:tc_gh], cx

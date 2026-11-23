@@ -11,7 +11,7 @@ reverse_flag    db 0
 ; PARK_SPEED_CAP is the top speed in parking, forward and reverse (highway forward keeps 120)
 ; REV_MAX_HW is the top reverse speed in highway
 ; player_speed is always the size of the speed, reverse_flag tells the direction
-PARK_SPEED_CAP  equ 20
+PARK_SPEED_CAP  equ 30
 REV_MAX_HW      equ 40
 
 ; pedal state for the hud: 1 while the key is physically held down
