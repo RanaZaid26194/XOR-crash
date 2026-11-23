@@ -191,7 +191,9 @@ poll_keyboard:
 poll_key_next:
     mov ah, 0x01                ; anything waiting in the buffer?
     int 0x16
-    jz poll_key_done            ; zf set means the buffer is empty
+    jnz poll_key_avail
+    jmp poll_key_done
+poll_key_avail:
     mov ah, 0x00                ; take the key out
     int 0x16
 

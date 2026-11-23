@@ -2056,3 +2056,102 @@ draw_time_bar:
     pop bx
     pop ax
     ret
+
+; =================================================================
+; Phase 3: World Reset & Parking Simulation (Zaid)
+; =================================================================
+
+; ---
+; reset_world_state: puts physics, camera, traffic and parking state back to the start values
+; called by reset_level whenever a level (Highway or Parking) starts, game_mode is already set
+; keeps every register (flags are the caller's problem, see reset_level)
+; ---
+traffic_start_z     dw 36000, 26500, 18000      ; keep these three in step with the car tables above
+traffic_start_lane  db 1, 0, 2
+traffic_start_pat   db 0, 3, 6
+
+reset_world_state:
+    push cx
+    push si
+    push di
+    push ds
+    push es
+    push cs                     ; the string copies below need ds and es on our own segment
+    pop ds
+    push cs
+    pop es
+    cld
+
+    xor cx, cx                  ; cx stays 0 for all the clears, shorter than a word store of 0
+    mov [player_x_offset], cx
+    mov [road_scroll_phase], cx
+    mov [road_scroll_accum], cx
+    mov [bonnet_dx], cx
+    mov [bonnet_dy], cx
+    mov [collision_flag], cl
+    mov [collision_timer], cl
+    mov [crash_car], cl
+
+    ; camera spring and sway, and make the lane table rebuild on the next frame
+    mov [cam_pos], cx
+    mov [cam_vel], cx
+    mov [cam_off4], cx
+    mov [cam_yaw18], cx
+    mov word [lane_key_off], 0x7FFF
+    mov word [lane_key_yaw], 0x7FFF
+    mov byte [player_lane], 1
+
+    ; parking state, the sensor starts "far" so it doesn't flash red before the first check runs
+    mov [park_x], cx
+    mov [park_z], cx
+    mov [park_hit], cl
+    mov [park_in_bay], cl
+    mov [steer_dir], cl
+    mov word [sensor_dist], 0x7FFF
+
+    ; traffic back to its starting spots (the draw order gets sorted again every frame)
+    mov si, traffic_start_z
+    mov di, traffic_car_z
+    mov cx, 3
+    rep movsw
+    mov si, traffic_start_lane
+    mov di, traffic_car_lane
+    mov cx, 3
+    rep movsb
+    mov si, traffic_start_pat
+    mov di, traffic_car_pat
+    mov cx, 3
+    rep movsb
+
+    ; highway starts rolling, parking starts standing still
+    mov word [player_speed], 78
+    cmp byte [game_mode], 2
+    jne rws_done
+    mov word [player_speed], 0
+rws_done:
+    pop es
+    pop ds
+    pop di
+    pop si
+    pop cx
+    ret
+
+; ---
+; draw_parking_scene: Part 2 placeholder (lot, parked cars, cones, P bay)
+; ---
+draw_parking_scene:
+    call draw_road_lanes        ; temporary lot backdrop until Part 2
+    ret
+
+; ---
+; update_parking_motion: Part 3 placeholder (forward/reverse crawl, steering)
+; ---
+update_parking_motion:
+    ret
+
+; ---
+; check_parking_collision: Part 4 placeholder (box hits, sensor_dist, bay check)
+; ---
+check_parking_collision:
+    ret
+

@@ -222,7 +222,9 @@ whl_col:
     cmp ax, 210
     jbe whl_plot            ; hub outline, black
     cmp ax, 900
-    jb whl_gap              ; between hub and rim, only spokes and pads can be here
+    jae whl_not_gap
+    jmp whl_gap
+whl_not_gap:
     cmp ax, 1740
     ja whl_next             ; outside the rim
     jmp whl_rim             ; the rim, with its turning marks and the light arc
@@ -1110,7 +1112,9 @@ uh_dt_ok:
     call update_indicators
 
     cmp byte [game_state], 0
-    jne uh_done                 ; round is over, nothing drains anymore
+    je uh_active_game
+    jmp uh_done
+uh_active_game:
 
     ; time
     mov ax, [hud_dt]
@@ -1302,7 +1306,9 @@ tf_done:
 ; ---
 draw_banner:
     cmp byte [game_state], 0
-    je bn_ret
+    jne bn_active
+    jmp bn_ret
+bn_active:
     pusha
 
     mov word [bn_title], bn_victory_txt

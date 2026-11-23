@@ -49,7 +49,9 @@ update_fuel_pickup:
 ufp_no_flash:
 
     cmp byte [game_state], 0
-    jne ufp_done                    ; round is over, the road stands still
+    je ufp_active_game
+    jmp ufp_done
+ufp_active_game:
 
     cmp byte [fp_active], 0
     jne ufp_move
@@ -611,7 +613,9 @@ fpp_no_shade2:
 
     ; cans: two stamped ribs, only on bigger ones
     cmp word [fp_bh], 14
-    jl fpp_details_done
+    jge fpp_ribs
+    jmp fpp_details_done
+fpp_ribs:
     mov ax, [fp_xl]
     add ax, 3
     mov bx, [fp_by]
@@ -630,7 +634,9 @@ fpp_no_shade2:
 fpp_crate:
     ; crate: a pressed in panel, dark on top and left, light on bottom and right
     cmp word [fp_w], 12
-    jl fpp_details_done
+    jge fpp_crate_panel
+    jmp fpp_details_done
+fpp_crate_panel:
     mov ax, [fp_xl]
     add ax, 3
     mov bx, [fp_by]
@@ -763,7 +769,9 @@ fpp_f_done:
 
     ; spout and handle stand on the top face (the crate has none)
     cmp word [p_kind], 0
-    jne fpp_no_neck
+    je fpp_has_neck
+    jmp fpp_no_neck
+fpp_has_neck:
     cmp word [fp_w], 10
     jl fpp_no_spout
     mov ax, [fp_sx]                 ; stem
