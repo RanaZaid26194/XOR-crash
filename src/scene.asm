@@ -23,7 +23,7 @@ SCROLL_GAIN     equ 12          ; period units per speed unit per frame, 120 km/
 ; ---
 ; 0. custom palette colors, call this ONCE after setting mode 13h
 ; (changing the video mode resets the palette so it has to come after that)
-; fills indices 0xE0 to 0xF5 (22 colors) with the curb blends and the haze gradient
+; fills indices 0xDD to 0xF5 (25 colors) with tree shades, curb blends and the haze gradient
 ; ---
 init_palette:
     push ax
@@ -32,11 +32,11 @@ init_palette:
     push si
 
     mov dx, 0x03C8              ; dac write index port
-    mov al, 0xE0                ; first index we are overwriting
+    mov al, 0xDD                ; first index we are overwriting
     out dx, al
     inc dx                      ; 0x03C9 is the data port
     mov si, pal_data
-    mov cx, 66                  ; 22 colors * 3 bytes (r, g, b)
+    mov cx, 75                  ; 25 colors * 3 bytes (r, g, b)
 pal_loop:
     mov al, [cs:si]
     out dx, al
@@ -373,6 +373,9 @@ wk_tab:
 ; vga dac values are 6 bit (0 to 63), grass is (0, 42, 0), asphalt is (32, 32, 32)
 ; sky is (31, 55, 63) and the haze fades from that into a pale (52, 60, 63) at the horizon
 pal_data:
+    db 0, 22, 0                 ; 0xDD tree dark
+    db 0, 36, 0                 ; 0xDE tree light
+    db 0, 11, 0                 ; 0xDF canopy shadow line
     db 11, 46, 11               ; 0xE0 grass + 1/6 white
     db 21, 49, 21               ; 0xE1 2/6
     db 32, 53, 32               ; 0xE2 3/6
@@ -440,6 +443,10 @@ traffic_car_tl      db 0x28, 0x0C, 0x28         ; taillight lens (the red car ne
 traffic_car_tc      db 0x0C, 0x0F, 0x0C         ; hot core of the taillight
 traffic_car_pat     db 0, 3, 6
 traffic_draw_order  db 0, 1, 2
+
+TREE_DARK   equ 0xDD            ; deep green for the main tiers
+TREE_LIGHT  equ 0xDE            ; lighter green for the cap, dome and tip
+TREE_SHADE  equ 0xDF            ; the dark line under the canopy
 
 ; ---------- roadside scenery (highway only) ----------
 scenery_z           dw 52000          ; how far away the one active object is
@@ -1659,7 +1666,7 @@ scen_canopy_shadow:
     add bx, dx
     dec bx                     ; bottom-most row of this tier
     mov dx, 1
-    mov si, 0x00               ; crisp black shadow line
+    mov si, TREE_SHADE         ; dark green line under the canopy
     call tc_fill
     pop dx
     pop bx
@@ -1740,14 +1747,14 @@ draw_road_scenery:
     mov al, 0x06
     mov cx, 0x060C             ; trunk w = t/12, h = t/6
     call scen_part
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x0803             ; bottom tier w = t/3, h = t/8
     call scen_part
     call scen_canopy_shadow
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x0A04             ; middle tier w = t/4, h = t/10
     call scen_part
-    mov al, 0x0A
+    mov al, TREE_LIGHT
     mov cx, 0x0A06             ; top cap w = t/6, h = t/10
     call scen_part
     jmp .out
@@ -1760,17 +1767,17 @@ draw_road_scenery:
     mov al, 0x06
     mov cx, 0x080E             ; trunk w = t/14, h = t/8
     call scen_part
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x0A04             ; tier 1 (base) w = t/4, h = t/10
     call scen_part
     call scen_canopy_shadow
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x0A06             ; tier 2 (mid)  w = t/6, h = t/10
     call scen_part
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x0A09             ; tier 3 (upper) w = t/9, h = t/10
     call scen_part
-    mov al, 0x0A
+    mov al, TREE_LIGHT
     mov cx, 0x0810             ; tip (cone peak) w = t/16, h = t/8
     call scen_part
     jmp .out
@@ -1781,21 +1788,21 @@ draw_road_scenery:
     mov cx, 0x060E             ; trunk w = t/14, h = t/6
     call scen_part
 
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x1006             ; tier 1 (bottom curve) w = t/6, h = t/16
     call scen_part
     call scen_canopy_shadow
 
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x0E05             ; tier 2 (lower belly)  w = t/5, h = t/14
     call scen_part
-    mov al, 0x02
+    mov al, TREE_DARK
     mov cx, 0x0C04             ; tier 3 (equator)      w = t/4, h = t/12
     call scen_part
-    mov al, 0x0A
+    mov al, TREE_LIGHT
     mov cx, 0x0E05             ; tier 4 (upper curve)  w = t/5, h = t/14
     call scen_part
-    mov al, 0x0A
+    mov al, TREE_LIGHT
     mov cx, 0x1008             ; tier 5 (rounded dome) w = t/8, h = t/16
     call scen_part
 

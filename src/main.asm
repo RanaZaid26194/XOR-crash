@@ -38,6 +38,7 @@ start:
 
     ; set custom palette colors (curb blends & horizon haze)
     call init_palette
+    ;call set_tree_palette
     call init_road_depth        ; one time depth table for the lane dashes
 
 game_loop:

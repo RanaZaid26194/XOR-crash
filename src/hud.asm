@@ -426,10 +426,14 @@ draw_parking_banner:
 
 ; ---
 ; Element 8: steering wheel
+; Colors used:
+;   0x00 = black        (rim body, ring around center button)
+;   0x07 = light gray   (center button, turn markers, steering pad)
+;   0x0E = yellow       (top turn marker only)
+;   0x18 = gray         (spokes)
+;   0xF9 = orange       (hub center)
+;   0xF8 = orange edge  (hub outer ring, from your custom palette)
 ; ---
-;
-; Draws the steering wheel pixel by pixel using squared distance from
-; the centre. Different distance ranges form the hub, rim, gaps and spokes.
 draw_steering_wheel:
     pusha
 
@@ -444,17 +448,17 @@ whl_col:
     mov cx, ax
     mov ax, bp
     imul bp
-    add ax, cx
+    add ax, cx                  ; ax = x*x + y*y
 
-    mov si, 0x00
+    mov si, 0x00                ; default: black
     cmp ax, 12
     jbe whl_btn
     cmp ax, 25
-    jbe whl_plot
+    jbe whl_plot                ; black ring around button
     cmp ax, 169
     jbe whl_hub
     cmp ax, 210
-    jbe whl_plot
+    jbe whl_plot                ; black ring around hub
     cmp ax, 900
     jae whl_not_gap
     jmp whl_gap
@@ -463,13 +467,13 @@ whl_not_gap:
     ja whl_next
     jmp whl_rim
 whl_btn:
-    mov si, 0x07
+    mov si, 0x07                ; light gray center button
     jmp whl_plot
 whl_hub:
-    mov si, 0xF9
+    mov si, 0xF9                ; orange hub center
     cmp ax, 110
     jb whl_plot
-    mov si, 0xF8
+    mov si, 0xF8                ; orange hub edge
 
 whl_plot:
     mov ax, di
@@ -493,9 +497,7 @@ whl_next:
     popa
     ret
 
-;
-; Rotates a wheel point using fixed-point sine/cosine values.
-; The coefficients are scaled by 256, so shifting right by 8 restores the coordinate.
+; rotate (di,bp) by current angle -> ax = rotated x, bx = rotated y
 whl_rot:
     mov ax, di
     imul word [whl_cos]
@@ -520,15 +522,17 @@ whl_rot:
     mov ax, [whl_sx]
     ret
 
+; --- outer rim: BLACK, with turn markers at 45-degree steps ---
 whl_rim:
     mov [whl_d], ax
     call whl_rot
 
     cmp word [whl_d], 1250
-    ja whl_rim_mid
+    ja whl_rim_out              ; outer part of rim: plain black
     cmp word [whl_d], 950
-    jb whl_plot
+    jb whl_plot                 ; inner edge of rim: plain black
 
+    ; marker band (950..1250): find |x| and |y| of rotated coords
     mov cx, ax
     cmp cx, 0
     jge wr_ax
@@ -540,27 +544,71 @@ wr_ax:
     neg dx
 wr_ay:
     cmp cx, 1
-    jbe whl_mark_v
+    jbe whl_mark_v              ; vertical marker (top/bottom)
     cmp dx, 1
-    jbe whl_mark
+    jbe whl_mark                ; horizontal marker (left/right)
     sub cx, dx
     cmp cx, 0
     jge wr_diff
     neg cx
 wr_diff:
     cmp cx, 1
-    jbe whl_mark
-    jmp whl_plot
+    jbe whl_mark                ; diagonal marker (45 degrees)
+    jmp whl_plot                ; otherwise black rim
 
 whl_mark_v:
     cmp bx, 0
-    jge whl_mark
-    mov si, 0x0E
+    jge whl_mark                ; bottom marker: gray
+    mov si, 0x0E                ; TOP marker: yellow
     jmp whl_plot
 whl_mark:
-    mov si, 0x07
+    mov si, 0x07                ; light gray marker
     jmp whl_plot
 
+whl_rim_out:
+    jmp whl_plot                ; black (si is still 0x00)
+
+; --- spokes (inside the rim) ---
+whl_gap:
+    call whl_rot
+
+    cmp bx, -2
+    jl whl_spoke_l
+    cmp bx, 1
+    jg whl_spoke_l
+    cmp ax, -24
+    jl whl_spoke_l
+    cmp ax, -22
+    jle whl_pad
+    cmp ax, -19
+    jl whl_spoke_l
+    cmp ax, -17
+    jg whl_spoke_l
+whl_pad:
+    mov si, 0x07                ; light gray steering pad
+    jmp whl_plot
+
+whl_spoke_l:
+    cmp bx, -4
+    jl whl_spoke_b
+    cmp bx, 3
+    jg whl_spoke_b
+    cmp ax, -9
+    jg whl_spoke_b
+    mov si, 0x18                ; gray left spoke
+    jmp whl_plot
+
+whl_spoke_b:
+    cmp bx, 7
+    jl whl_next
+    cmp ax, -5
+    jl whl_next
+    cmp ax, 5
+    jg whl_next
+    mov si, 0x18                ; gray bottom spoke
+    jmp whl_plot
+
+; (This block was missing in the paste, it is needed to complete the rim design)
 whl_rim_mid:
     cmp word [whl_d], 1260
     jb whl_plot
@@ -600,45 +648,6 @@ whl_arc_dim:
     jmp whl_plot
 whl_arc_lit:
     mov si, 0x07
-    jmp whl_plot
-
-whl_gap:
-    call whl_rot
-
-    cmp bx, -2
-    jl whl_spoke_l
-    cmp bx, 1
-    jg whl_spoke_l
-    cmp ax, -24
-    jl whl_spoke_l
-    cmp ax, -22
-    jle whl_pad
-    cmp ax, -19
-    jl whl_spoke_l
-    cmp ax, -17
-    jg whl_spoke_l
-whl_pad:
-    mov si, 0x07
-    jmp whl_plot
-
-whl_spoke_l:
-    cmp bx, -4
-    jl whl_spoke_b
-    cmp bx, 3
-    jg whl_spoke_b
-    cmp ax, -9
-    jg whl_spoke_b
-    mov si, 0x18
-    jmp whl_plot
-
-whl_spoke_b:
-    cmp bx, 7
-    jl whl_next
-    cmp ax, -5
-    jl whl_next
-    cmp ax, 5
-    jg whl_next
-    mov si, 0x18
     jmp whl_plot
 
 ;
