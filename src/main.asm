@@ -41,13 +41,13 @@ start:
     call init_road_depth        ; one time depth table for the lane dashes
 
 game_loop:
-    ; -------------------------------------------------------------
+    ; ----
     ; Game Mode Dispatcher:
     ; Mode 0 = Start Menu
     ; Mode 1 = Highway Level (Phase 2)
     ; Mode 2 = Parking Level (Phase 3)
     ; All modes present their frame through the back buffer.
-    ; -------------------------------------------------------------
+    ; -----
     cmp byte [game_mode], 0
     jne gl_not_menu
     jmp mode_menu
@@ -97,9 +97,9 @@ hw_no_esc:
     call present
     jmp game_loop
 
-; =================================================================
+; ===
 ; MODE 2: PARKING LEVEL
-; =================================================================
+; ====
 mode_parking:
     ; 1. non-blocking keyboard input
     call poll_keyboard
@@ -133,9 +133,9 @@ pk_no_esc:
     call present
     jmp game_loop
 
-; =================================================================
+; ====
 ; MODE 0: START MENU
-; =================================================================
+; ====
 mode_menu:
     call draw_menu              ; renders highway demo + XOR CRASH banner & level cards
     call poll_menu_keys         ; checks for '1', '2', or Esc
@@ -145,9 +145,9 @@ mn_no_esc:
     call present                ; flip double buffer
     jmp game_loop
 
-; =================================================================
+; ====
 ; LEVEL TRANSITION & RESET ROUTINES
-; =================================================================
+; ====
 return_to_menu:
     mov byte [game_mode], 0     ; back to the start menu
     call reset_level            ; so the menu backdrop looks like it does at boot, no crash frame or old camera

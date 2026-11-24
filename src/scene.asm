@@ -3133,9 +3133,9 @@ draw_time_bar:
     pop ax
     ret
 
-; =================================================================
+; =====
 ; Phase 3: World Reset & Parking Simulation (Zaid)
-; =================================================================
+; =====
 
 ; ---
 ; reset_world_state: puts physics, camera, traffic and parking state back to the start values
@@ -3218,9 +3218,9 @@ rws_done:
     pop cx
     ret
 
-; =================================================================
+; =====
 ; Phase 3, Part 2: Parking Lot Scene (Zaid)
-; =================================================================
+; =====
 
 ; Parked car color palettes (col, hi, sh, tl, tc)
 park_car1_pal:  dw 0x1B, 0x1F, 0x14, 0x28, 0x0C     ; Silver / Gray
@@ -4096,9 +4096,9 @@ dps_hz_next:
     pop ax
     ret
 
-; =================================================================
+; =======
 ; Phase 3, Part 3: Parking Motion & Camera (Zaid)
-; =================================================================
+; =======
 
 PARK_Z_GAIN         equ 6           ; Z displacement per speed unit per frame
 PARK_Z_MIN          equ 0           ; lot entrance boundary
@@ -4241,9 +4241,9 @@ upm_exit:
     pop ax
     ret
 
-; =================================================================
+; =====
 ; Phase 3, Part 4: Parking Collision & Sensor Distance (Zaid)
-; =================================================================
+; ======
 
 ; Obstacle world tables: 2 cones at entrance, 2 side cars, 1 far car
 park_obs_x          dw -300, 300, -640, 640, 0
