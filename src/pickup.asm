@@ -899,20 +899,10 @@ fp_glyph:
     ret
 
 ; ---
-; draw_fuel_flash: small green FULL near the top for a moment after a can is picked up
-; call it with the other hud drawing, after the hood
+; draw_fuel_flash: the FULL message is removed, this does nothing now
+; it stays as an empty routine so the call in the game loop still assembles
 ; ---
 draw_fuel_flash:
-    cmp byte [fp_flash], 0
-    je dff_done
-    pusha
-    mov si, fp_full_txt
-    mov ax, 148
-    mov bx, 24
-    mov dx, 0x0A
-    call draw_tiny_outlined
-    popa
-dff_done:
     ret
 
 ; ---
@@ -925,7 +915,7 @@ fp_z        dw 0
 fp_wait     dw FP_WAIT_FIRST    ; road left before the next can shows up
 fp_idx      db 0                ; where we are in the gap and lane tables
 fp_streak   db 0                ; cans picked up in a row, 0 to 3
-fp_flash    db 0                ; frames left of the FULL text
+fp_flash    db 0                ; frames left after a pickup (nothing is drawn with it now)
 fp_blink    db 0
 
 ; the cans spread over all three lanes, gaps change so it never feels like a metronome
@@ -933,8 +923,6 @@ fp_blink    db 0
 fp_lane_tab db 2, 0, 1, 1, 0, 2
 fp_gap_tab  dw 8000, 11000, 9000, 13000, 7500, 12000
 fp_cost_tab dw FP_COST_0, FP_COST_1, FP_COST_2, FP_COST_3
-
-fp_full_txt db "FULL", 0
 
 ; the look, 16 words each: outline, shade, body, light, top face, side face,
 ; F, F flashing, F shadow, glow, glow flashing, cap, cap shade, kind (0 can, 1 crate), hazard band, spare

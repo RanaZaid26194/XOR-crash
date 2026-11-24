@@ -16,6 +16,8 @@ fuel_level          dw 100      ; remaining fuel percentage (0..100)
 time_remaining      dw 100      ; remaining time percentage (0..100)
 game_state          db 0        ; 0 = driving/play, 1 = victory, 2 = game over, 3 = parked
 collision_flag      db 0        ; 1 = collision active
+START_LIVES         equ 5
+player_lives        db START_LIVES  ; lives left, every crash takes one, 0 = game over
 
 ; --- New Shared Game State Variables (Phase 3) ---
 game_mode           db 0        ; 0 = Menu, 1 = Highway, 2 = Parking
@@ -82,6 +84,7 @@ hw_no_esc:
     call draw_time_bar
     call draw_time_fill         ; real time bar, paints over the fixed one
     call draw_dist_score
+    call draw_lives
     call draw_speed_box
     call draw_fuel_bar
     call draw_pedals
@@ -115,6 +118,7 @@ pk_no_esc:
     call draw_time_bar
     call draw_time_fill
     call draw_dist_score
+    call draw_lives
     call draw_speed_box
     call draw_fuel_bar
     call draw_gear_box

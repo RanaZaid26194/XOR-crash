@@ -1452,6 +1452,18 @@ uh_dt_ok:
 
     call update_indicators
 
+    ; one heart per new crash, only on the rising edge of collision_flag
+    cmp byte [game_mode], 1
+    jne uh_nohit
+    mov al, [collision_flag]
+    cmp al, [hit_prev]
+    mov [hit_prev], al
+    jbe uh_nohit                ; still the same crash (or no crash), no new life lost
+    cmp byte [game_state], 0
+    jne uh_nohit
+    call lose_life              ; at 0 hearts this sets game_state 2, draw_banner shows GAME OVER
+uh_nohit:
+
     cmp byte [game_state], 0
     je uh_active_game
     jmp uh_done
@@ -1819,7 +1831,9 @@ reset_hud_state:
 rhs_score_set:
     mov word [distance_m], 0
     mov byte [game_state], 0
+    mov byte [player_lives], START_LIVES
     mov byte [reverse_flag], 0
+    mov byte [hit_prev], 0
 
     ; the little counters that add up between frames
     mov word [fuel_acc], 0
@@ -1861,6 +1875,69 @@ rhs_score_set:
 
     pop es
     pop ax
+    ret
+
+; ---
+; lose_life: called on every crash (highway and parking)
+; one life gone, at zero the round is over, same game over as running out of fuel
+; touches no registers so the crash code that calls it doesn't care
+; ---
+lose_life:
+    cmp byte [player_lives], 0
+    je ll_done
+    dec byte [player_lives]
+    jnz ll_done
+    mov byte [game_state], 2    ; game over, draw_banner picks it up
+    mov word [player_speed], 0
+ll_done:
+    ret
+
+; ---
+; draw_lives: top center box with the heart and the lives number
+; x 141..178, 15 rows tall. highway y = 2, parking y = 19 (level banner owns the top there)
+; number works like the speed box digits, dim 8 behind and the lit digit on top
+; ---
+draw_lives:
+    pusha
+
+    mov bx, 2
+    cmp byte [game_mode], 2
+    jne lv_y_ok
+    mov bx, 19
+lv_y_ok:
+    mov [lv_y], bx
+
+    mov ax, 141
+    mov cx, 38
+    mov dx, 15
+    call draw_panel
+
+    ; heart is 3 layers, body then the dark side then the white shine
+    mov ax, 149
+    mov bx, [lv_y]
+    add bx, 4
+    mov di, bmp_heart
+    mov dl, 0x28
+    call draw_bitmap
+    mov di, bmp_heart_sh
+    mov dl, 0x04
+    call draw_bitmap
+    mov di, bmp_heart_hi
+    mov dl, 0x0F
+    call draw_bitmap
+
+    ; the number
+    mov ax, 164
+    mov bx, [lv_y]
+    add bx, 2
+    mov word [bd_col], 0x14     ; unlit segments
+    mov dl, 8
+    call draw_big_digit
+    mov word [bd_col], 0x0F     ; lit ones, white
+    mov dl, [player_lives]
+    call draw_big_digit
+
+    popa
     ret
 
 ; steering wheel scratch, whl_turn itself lives in input.asm
@@ -1971,6 +2048,21 @@ bmp_hazard:
         dw 0x0400, 0x0A00, 0x0A00, 0x1100, 0x1100, 0x2080, 0x2080, 0x4040, 0x4040, 0xFFE0
 
 sns_bc        dw 0
+lv_y          dw 2
+hit_prev      db 0              ; collision_flag of the last frame
+
+; heart, 9 x 8
+bmp_heart    db 8, 9
+             dw 0x6300, 0xF780, 0xFF80, 0xFF80, 0x7F00, 0x3E00, 0x1C00, 0x0800
+
+; dark lower right side of the heart
+bmp_heart_sh db 8, 9
+             dw 0x0000, 0x0000, 0x0080, 0x0180, 0x0300, 0x0600, 0x0400, 0x0800
+
+; white shine on the upper left
+bmp_heart_hi db 8, 9
+             dw 0x0000, 0x6000, 0x4000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000
+
 pkb_txt       db "PARKING  LEVEL 2", 0
 
 ; led colours: green, then yellow, then red for the speed strip
