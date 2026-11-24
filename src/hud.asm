@@ -409,14 +409,14 @@ sns_car:
 draw_parking_banner:
     pusha
 
-    mov ax, 88
+    mov ax, 133
     mov bx, 1
     mov cx, 144
     mov dx, 16
     call draw_panel
 
     mov si, pkb_txt
-    mov ax, 96
+    mov ax, 141
     mov bx, 5
     mov dx, 0x0E
     call draw_string
@@ -2063,11 +2063,7 @@ ll_done:
 draw_lives:
     pusha
 
-    mov bx, 2
-    cmp byte [game_mode], 2
-    jne lv_y_ok
-    mov bx, 19
-lv_y_ok:
+    mov bx, 2                   ; same row as the score panel in every mode now
     mov [lv_y], bx
 
     mov ax, 91

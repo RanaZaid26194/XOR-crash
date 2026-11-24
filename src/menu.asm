@@ -1,15 +1,11 @@
-; menu.asm - start menu screen (Ahsan)
-; draw_menu is called every frame while game_mode = 0, it only paints into the back buffer
-; the keys are handled in input.asm (poll_menu_keys)
+; menu.asm - start menu screen
+; Draws the menu and its moving road background.
+; Menu keys are handled in input.asm.
 ;
-; the menu is the game itself: the real highway with the real traffic rolling by (scene.asm),
-; the name XOR CRASH in big block letters on the sky, a road works stripe under it and the
-; two levels as dashboard boxes in the same style as the speedometer box
-; no new colours, everything comes from the normal palette
-; only capital letters, digits and space are used, the big font has no - or ! glyph
+; The menu shows the road, game title and two level options.
 ;
-; the road demo borrows the world variables (speed, lane, scroll, traffic), so mn_enter
-; keeps a copy on the first menu frame and mn_leave puts it back when a level starts
+; Save the road values while the menu demo is running.
+; Restore them when the player starts a level.
 
 MN_SPEED    equ 48              ; how fast the demo traffic rolls by in the menu (smooth arcade drift)
 
@@ -53,8 +49,8 @@ dm_have_copy:
     ret
 
 ; ---
-; mn_enter: copy the world variables the demo changes
-; mn_leave: put them back (called by poll_menu_keys right before reset_level)
+; Save the values used by the menu demo.
+; Restore them before starting a level.
 ; ---
 mn_enter:
     pusha
@@ -124,7 +120,7 @@ mlv_done:
     ret
 
 ; ---
-; dashboard strip along the bottom, the two level boxes sit on it
+; Bottom dashboard strip.
 ; ---
 mn_dash:
     pusha
@@ -142,8 +138,7 @@ mn_dash:
     ret
 
 ; ---
-; title: XOR in red, CRASH in yellow, with a black block behind each letter
-; the block is the same text drawn three times, each one pixel further down and right
+; Draw the title with a small shadow effect.
 ; ---
 mn_title:
     pusha
@@ -184,7 +179,7 @@ mt_block:
     ret
 
 ; ---
-; road works stripe under the title, yellow slanted bars on black
+; Yellow road-work stripe below the title.
 ; ---
 mn_stripe:
     pusha
@@ -234,9 +229,7 @@ mn_tagline:
     ret
 
 ; ---
-; big text: SI = text, AX = x, BX = y, CX = scale, DI = 8 colours, one for every glyph row
-; takes the shapes from the normal font and blows them up, a run of lit pixels in a row
-; becomes one rectangle, so it stays quick
+; Draws large text using the normal font.
 ; ---
 mn_big_str:
     pusha
@@ -257,7 +250,7 @@ mbs_done:
     popa
     ret
 
-; AL = character, uses mn_x, mn_y, mn_sc and mn_cols from mn_big_str
+; Draw one character.
 mn_big_glyph:
     pusha
     sub al, 32
@@ -311,7 +304,7 @@ mbg_done:
     popa
     ret
 
-; paints the run from column [mn_s] up to column di (not included) in glyph row [mn_r]
+; Draw the lit part of the current character row.
 mbg_draw:
     push ax
     push bx
@@ -343,9 +336,7 @@ mbg_draw:
     ret
 
 ; ---
-; the two level boxes, the border of each one flips between yellow and green,
-; one box always the other colour, so they take turns lighting up
-; ---
+; Draw the two level boxes and their blinking borders.
 mn_cards:
     pusha
     mov ax, [mn_tick]
@@ -366,7 +357,7 @@ mc_set:
     popa
     ret
 
-; AX = x of the box, SI = border colour, BP = record (digit, name, level text, light mode)
+; AX = box position, SI = border colour, BP = box data.
 mn_card:
     pusha
     mov [mn_cx], ax
@@ -459,7 +450,7 @@ mc_cell_draw:
     ret
 
 ; ---
-; blinking prompt in a small black box above the dashboard
+; Blinking start prompt.
 ; ---
 mn_prompt:
     pusha
@@ -484,7 +475,7 @@ mpr_blink:
     ret
 
 ; ---
-; data
+; Menu text and drawing data.
 ; ---
 mn_t_xor     db "XOR", 0
 mn_t_crash   db "CRASH", 0
@@ -501,14 +492,14 @@ mn_pk_txt    db "PARKING", 0
 mn_lv1       db "LEVEL 1", 0
 mn_lv2       db "LEVEL 2", 0
 
-; one colour for each of the 8 glyph rows (lighter on top, so the letters look round)
+; Colours used for each font row.
 mn_col_red    db 0x0C, 0x0C, 0x0C, 0x28, 0x28, 0x28, 0x28, 0x28
 mn_col_yellow db 0x0E, 0x0E, 0x0E, 0x2C, 0x2C, 0x2C, 0x2C, 0x2C
 mn_col_black  db 0, 0, 0, 0, 0, 0, 0, 0
 
 mn_on        db 0
 
-; copy of the world variables
+; Saved road values.
 mn_s_speed   dw 0
 mn_s_lane    db 0
 mn_s_acc     dw 0
@@ -517,7 +508,7 @@ mn_s_z       dw 0, 0, 0
 mn_s_lane3   db 0, 0, 0
 mn_s_pat     db 0, 0, 0
 
-; scratch
+; Temporary variables.
 mn_tick  dw 0
 mn_x     dw 0
 mn_y     dw 0
