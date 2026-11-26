@@ -1,15 +1,10 @@
 # build output
 build/*
 !build/.gitkeep
-*.com
-*.bin
+!build/xorcrash.com
+!build/XORCRASH.COM
 *.lst
 *.obj
-
-# tools binaries
-tools/*
-!tools/.gitkeep
-*.exe
 
 # dosbox captures
 capture/
