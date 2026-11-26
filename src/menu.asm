@@ -7,24 +7,24 @@
 ; Save the road values while the menu demo is running.
 ; Restore them when the player starts a level.
 
-MN_SPEED    equ 48              ; how fast the demo traffic rolls by in the menu (smooth arcade drift)
+MN_SPEED    equ 48              ; speed of demo traffic in the menu
 
 draw_menu:
     pusha
     push es
 
-    cmp byte [mn_on], 0         ; first frame of the menu: keep the world variables safe
+    cmp byte [mn_on], 0         ; save game values only on the first menu frame
     jne dm_have_copy
     call mn_enter
     mov byte [mn_on], 1
 dm_have_copy:
 
-    mov ax, 0x0040              ; bios tick counter, drives the blinking and the lights
+    mov ax, 0x0040              ; read BIOS timer for menu animations
     mov es, ax
     mov ax, [es:0x006C]
     mov [mn_tick], ax
 
-    ; the demo road
+    ; Run the road simulation behind the menu.
     mov word [player_speed], MN_SPEED
     mov byte [player_lane], 1
     call update_road_scroll
@@ -35,7 +35,7 @@ dm_have_copy:
     call draw_road_scenery
     call draw_traffic
 
-    ; dashboard strip first, it also hides the cars that pass under the bonnet
+    ; Draw dashboard over the lower part of the road.
     call mn_dash
 
     call mn_title
@@ -56,7 +56,7 @@ mn_enter:
     pusha
     push es
     push ds
-    pop es                      ; movsw writes to es:di, we want our own data
+    pop es                      ; destination for string copy operations
     cld
     mov ax, [player_speed]
     mov [mn_s_speed], ax
@@ -66,6 +66,8 @@ mn_enter:
     mov [mn_s_acc], ax
     mov ax, [road_scroll_phase]
     mov [mn_s_phase], ax
+
+    ; Save all three traffic cars using string instructions.
     mov si, traffic_car_z
     mov di, mn_s_z
     mov cx, 3
@@ -78,6 +80,7 @@ mn_enter:
     mov di, mn_s_pat
     mov cx, 3
     rep movsb
+
     mov word [scenery_z], 38000
     mov byte [scenery_side], 1
     mov byte [scenery_type], 0
@@ -93,6 +96,8 @@ mn_leave:
     cld
     cmp byte [mn_on], 0
     je mlv_done
+
+    ; Restore the original game values before gameplay starts.
     mov ax, [mn_s_speed]
     mov [player_speed], ax
     mov al, [mn_s_lane]
@@ -101,6 +106,8 @@ mn_leave:
     mov [road_scroll_accum], ax
     mov ax, [mn_s_phase]
     mov [road_scroll_phase], ax
+
+    ; Restore the traffic car arrays.
     mov si, mn_s_z
     mov di, traffic_car_z
     mov cx, 3
@@ -113,6 +120,7 @@ mn_leave:
     mov di, traffic_car_pat
     mov cx, 3
     rep movsb
+
     mov byte [mn_on], 0
 mlv_done:
     pop es
@@ -128,11 +136,11 @@ mn_dash:
     mov bx, 150
     mov cx, 320
     mov dx, 50
-    mov si, 0x08                ; dark grey
+    mov si, 0x08                ; dark grey background
     call fill_rect
     mov bx, 150
     mov dx, 2
-    mov si, 0x07                ; lighter edge on top
+    mov si, 0x07                ; thin top border
     call fill_rect
     popa
     ret
@@ -142,7 +150,7 @@ mn_dash:
 ; ---
 mn_title:
     pusha
-    mov bp, 3                   ; how deep the block goes
+    mov bp, 3                   ; draw three layers for the shadow
 mt_block:
     mov si, mn_t_xor
     mov ax, 24
@@ -163,6 +171,7 @@ mt_block:
     dec bp
     jnz mt_block
 
+    ; Draw the final title on top of its shadow.
     mov si, mn_t_xor
     mov ax, 24
     mov bx, 12
@@ -190,14 +199,14 @@ mn_stripe:
     xor si, si
     call fill_rect
 
-    xor bp, bp                  ; row inside the stripe
+    xor bp, bp                  ; current row of the stripe
 mst_row:
-    xor di, di                  ; bar number
+    xor di, di                  ; current diagonal bar
 mst_bar:
     mov ax, di
     shl ax, 4
     add ax, 16
-    add ax, bp                  ; every row moves one pixel right, that makes the slant
+    add ax, bp                  ; shift each row to create a slant
     mov bx, bp
     add bx, 52
     mov cx, 8
@@ -238,12 +247,12 @@ mn_big_str:
     mov [mn_sc], cx
     mov [mn_cols], di
 mbs_next:
-    lodsb
+    lodsb                       ; load next character from the string
     cmp al, 0
     je mbs_done
     call mn_big_glyph
     mov ax, [mn_sc]
-    shl ax, 3                   ; 8 pixels wide times the scale
+    shl ax, 3                   ; move to the next character position
     add [mn_x], ax
     jmp mbs_next
 mbs_done:
@@ -253,34 +262,34 @@ mbs_done:
 ; Draw one character.
 mn_big_glyph:
     pusha
-    sub al, 32
+    sub al, 32                  ; convert ASCII to font table index
     jc mbg_done
     cmp al, 91
     jae mbg_done
     xor ah, ah
-    shl ax, 3                   ; 8 bytes per glyph
+    shl ax, 3                   ; each character uses 8 font bytes
     add ax, font_table
     mov [mn_gp], ax
     mov word [mn_r], 0
 mbg_row:
     mov si, [mn_gp]
     add si, [mn_r]
-    mov dl, [si]                ; the 8 pixels of this row
+    mov dl, [si]                ; bitmap of the current character row
     mov si, [mn_cols]
     add si, [mn_r]
     xor ah, ah
     mov al, [si]
-    mov [mn_c], ax              ; colour of this row
-    xor di, di                  ; column
+    mov [mn_c], ax              ; select colour for this row
+    xor di, di                  ; pixel column
 mbg_col:
     cmp di, 8
     jae mbg_next
-    shl dl, 1                   ; leftmost pixel drops into carry
+    shl dl, 1                   ; check the next font pixel
     jc mbg_start
     inc di
     jmp mbg_col
 mbg_start:
-    mov [mn_s], di              ; the run starts here
+    mov [mn_s], di              ; remember the start of a lit pixel run
     inc di
 mbg_len:
     cmp di, 8
@@ -290,11 +299,11 @@ mbg_len:
     inc di
     jmp mbg_len
 mbg_fill_z:
-    call mbg_draw               ; run ended on a blank pixel
+    call mbg_draw               ; draw the completed pixel run
     inc di
     jmp mbg_col
 mbg_fill:
-    call mbg_draw               ; run went to the end of the row
+    call mbg_draw               ; draw a run reaching the row's end
     jmp mbg_col
 mbg_next:
     inc word [mn_r]
@@ -315,17 +324,17 @@ mbg_draw:
     mov ax, [mn_s]
     mul bx
     add ax, [mn_x]
-    mov [mn_dx], ax             ; left edge
+    mov [mn_dx], ax             ; calculate starting X position
     mov ax, di
     sub ax, [mn_s]
     mul bx
-    mov cx, ax                  ; width
+    mov cx, ax                  ; calculate width of the pixel run
     mov ax, [mn_r]
     mul bx
     add ax, [mn_y]
-    mov bx, ax                  ; top edge
+    mov bx, ax                  ; calculate current row's Y position
     mov ax, [mn_dx]
-    mov dx, [mn_sc]             ; height is one scaled pixel
+    mov dx, [mn_sc]             ; scaled pixel height
     mov si, [mn_c]
     call fill_rect
     pop si
@@ -341,7 +350,7 @@ mn_cards:
     pusha
     mov ax, [mn_tick]
     shr ax, 3
-    and ax, 1
+    and ax, 1                   ; alternate border colour using timer
     mov si, 0x0E                ; yellow
     mov di, 0x0A                ; green
     jz mc_set
@@ -367,14 +376,14 @@ mn_card:
     mov bx, 154
     mov cx, 146
     mov dx, 40
-    call rounded_rect           ; border, ax and si are already set
+    call rounded_rect           ; draw outer border
     mov ax, [mn_cx]
     add ax, 2
     mov bx, 156
     mov cx, 142
     mov dx, 36
     xor si, si
-    call rounded_rect           ; black inside, same as the speed box
+    call rounded_rect           ; draw inner background
 
     mov ax, [mn_cx]
     add ax, 8
@@ -382,10 +391,10 @@ mn_card:
     mov cx, 24
     mov dx, 24
     mov si, [mn_bc]
-    call rounded_rect           ; the key badge
+    call rounded_rect           ; draw level number badge
 
     mov bp, [mn_rec]
-    mov si, [bp]                ; the digit, black on the badge
+    mov si, [bp]                ; get the level number
     mov ax, [mn_cx]
     add ax, 12
     mov bx, 167
@@ -394,22 +403,21 @@ mn_card:
     call mn_big_str
 
     mov bp, [mn_rec]
-    mov si, [bp + 2]            ; HIGHWAY or PARKING
+    mov si, [bp + 2]            ; get level name
     mov ax, [mn_cx]
     add ax, 40
     mov bx, 164
     mov dl, 0x0F
     call draw_string
 
-    mov si, [bp + 4]            ; LEVEL 1 or LEVEL 2
+    mov si, [bp + 4]            ; get level number text
     mov ax, [mn_cx]
     add ax, 40
     mov bx, 175
     mov dl, 0x07
     call draw_string
 
-    ; how many light cells are on: highway sweeps up and down the strip like the
-    ; speedometer, parking only shows two green ones (slow)
+    ; Highway lights animate, while parking keeps two lights on.
     mov word [mn_lit], 2
     cmp word [bp + 6], 0
     jne mc_cells
@@ -418,19 +426,19 @@ mn_card:
     xor dx, dx
     mov cx, 9
     div cx
-    mov [mn_lit], dx            ; 0 to 8
+    mov [mn_lit], dx            ; timer selects 0 to 8 active cells
 mc_cells:
-    xor di, di                  ; cell number
+    xor di, di                  ; current light cell
 mc_cell_loop:
     mov ax, di
     mov cx, 11
     mul cx
     add ax, [mn_cx]
-    add ax, 40                  ; x of this cell
+    add ax, 40                  ; calculate light cell X position
     mov bx, 187
     mov cx, 8
     mov dx, 4
-    mov si, 0x13                ; off, dim grey
+    mov si, 0x13                ; inactive light
     cmp di, [mn_lit]
     jae mc_cell_draw
     mov si, 0x0A                ; green
@@ -462,7 +470,7 @@ mn_prompt:
     call rounded_rect
     mov ax, [mn_tick]
     shr ax, 3
-    and ax, 1
+    and ax, 1                   ; toggle prompt colour
     mov dl, 0x0E
     jz mpr_blink
     mov dl, 0x0F
