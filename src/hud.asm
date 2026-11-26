@@ -1,4 +1,4 @@
-; ==============================================================================
+; ---
 ; XOR CRASH - Cockpit Instrumentation, Dynamic HUD & Sensors Subsystem
 ; Author / Subsystem Owner: Muhammad Ahsan
 ; Target: 16-bit Real Mode DOS / VGA Mode 13h (320x200, 256 colors)
@@ -11,7 +11,7 @@
 ; Screen Layout (Bottom Instrument Cluster):
 ;   Pedals (X: 10..42) | Speedometer (X: 58..118) | Indicators (X: 124..182) |
 ;   Fuel Gauge (X: 188..250) | Steering Wheel (X: 258..316)
-; ==============================================================================
+; ---
 
 ; ---
 ; Element 2: score and distance, dark panels like the speed and fuel boxes
@@ -27,6 +27,7 @@
 draw_dist_score:
     pusha
 
+    ; refresh the text buffers from the live score and distance
     mov ax, [player_score]
     mov di, dsc_score_b
     call u16_to_4
@@ -101,6 +102,7 @@ dsc_done:
 draw_countdown_number:
     pusha
 
+    ; pick the digit colour: yellow normally, flashing red when time is low
     mov si, 0x0E
     cmp word [time_remaining], 20
     jae dcn_color_ok
@@ -110,6 +112,7 @@ draw_countdown_number:
 dcn_color_ok:
     mov [dcn_col], si
 
+    ; split the (capped) time into tens and ones
     mov ax, [time_remaining]
     cmp ax, 99
     jbe dcn_cap_ok
@@ -120,6 +123,7 @@ dcn_cap_ok:
     mov [dcn_tens], al
     mov [dcn_ones], ah
 
+    ; first pass: SI = 0 draws the black outline (digit shifted 1 px in 4 directions)
     xor si, si
 
     mov al, [dcn_tens]
@@ -154,6 +158,7 @@ dcn_cap_ok:
     mov cx, 6
     call dcn_glyph_3x5
 
+    ; second pass: the real digits on top, in the chosen colour
     mov si, [dcn_col]
     mov al, [dcn_tens]
     mov bx, 18
@@ -177,7 +182,7 @@ dcn_glyph_3x5:
     mov di, ax
     shl di, 1
     shl di, 1
-    add di, ax
+    add di, ax                  ; di = digit * 5 (five rows per glyph)
     add di, dcn_font
     mov bp, 5
 dcn_row_loop:
@@ -210,6 +215,7 @@ dcn_tens db 0
 dcn_ones db 0
 dcn_col  dw 0
 
+; 3x5 font for digits 0-9, five rows each, one bit per pixel
 dcn_font:
     db 111b, 101b, 101b, 101b, 111b
     db 010b, 110b, 010b, 010b, 111b
@@ -238,6 +244,7 @@ draw_speed_box:
     mov dx, 22
     call draw_panel
 
+    ; draw each digit twice: a dark shadow first, then the yellow digit on top
     mov si, spd_digits_txt
     mov ax, 62
 spd_dloop:
@@ -264,6 +271,7 @@ spd_ddone:
     mov dx, 0x0F
     call draw_tiny_str
 
+    ; 12 speed cells, one lit per 10 km/h (green, then yellow, then red)
     mov word [lc_w], 3
     mov word [lc_h], 3
     mov si, spd_cell_cols
@@ -297,6 +305,7 @@ draw_fuel_bar:
     mov dx, 0x0F
     call draw_tiny_str
 
+    ; cells = (fuel + 9) / 10, so any fuel left shows at least one cell
     mov ax, [fuel_level]
     add ax, 9
     xor dx, dx
@@ -304,6 +313,7 @@ draw_fuel_bar:
     div bx
     mov bp, ax
 
+    ; below 25 fuel the whole bar switches to the red colour table
     mov si, fuel_cols_ok
     cmp word [fuel_level], 25
     jae fb_cols_set
@@ -338,6 +348,7 @@ fb_cols_set:
 draw_parking_sensor:
     pusha
 
+    ; frame turns flashing red once the distance is below the beep limit
     mov word [sns_bc], 0x07
     cmp word [sensor_dist], SENS_BEEP
     jae sns_frame
@@ -360,6 +371,7 @@ sns_frame:
 
     mov dx, 2
 
+    ; far bar: dim until close, then green (red at distance 0)
     mov si, 0x13
     cmp word [sensor_dist], SENS_GREEN
     jae sns_far
@@ -374,6 +386,7 @@ sns_far_go:
     mov cx, 14
     call fill_rect
 
+    ; middle bar: dim until closer, then yellow (red at distance 0)
     mov si, 0x13
     cmp word [sensor_dist], SENS_YELLOW
     jae sns_mid
@@ -388,6 +401,7 @@ sns_mid_go:
     mov cx, 10
     call fill_rect
 
+    ; near bar: dim until very close, then red
     mov si, 0x13
     cmp word [sensor_dist], SENS_RED
     jae sns_near
@@ -398,6 +412,7 @@ sns_near:
     mov cx, 6
     call fill_rect
 
+    ; small car mark at the bottom, white normally and red at distance 0
     mov si, 0x0F
     cmp word [sensor_dist], 0
     jne sns_car
@@ -444,14 +459,19 @@ draw_parking_banner:
 ;   0xF9 = orange       (hub center)
 ;   0xF8 = orange edge  (hub outer ring, from your custom palette)
 ; ---
+;
+; Draws the wheel pixel by pixel. For every pixel in a square around the centre
+; it computes x*x + y*y (squared distance from the centre) and uses that value
+; to decide if the pixel belongs to the button, hub, spokes or rim.
+; The wheel centre is drawn at screen position (299, 179).
 draw_steering_wheel:
     pusha
 
     call whl_set_angle
 
-    mov bp, -43
+    mov bp, -43                 ; bp = y offset from the wheel centre
 whl_row:
-    mov di, -43
+    mov di, -43                 ; di = x offset from the wheel centre
 whl_col:
     mov ax, di
     imul di
@@ -462,19 +482,19 @@ whl_col:
 
     mov si, 0x00                ; default: black
     cmp ax, 12
-    jbe whl_btn
+    jbe whl_btn                 ; inside the centre button
     cmp ax, 25
     jbe whl_plot                ; black ring around button
     cmp ax, 169
-    jbe whl_hub
+    jbe whl_hub                 ; orange hub
     cmp ax, 210
     jbe whl_plot                ; black ring around hub
     cmp ax, 900
     jae whl_not_gap
-    jmp whl_gap
+    jmp whl_gap                 ; between hub and rim: spokes area
 whl_not_gap:
     cmp ax, 1740
-    ja whl_next
+    ja whl_next                 ; outside the wheel, draw nothing
     jmp whl_rim
 whl_btn:
     mov si, 0x07                ; light gray center button
@@ -485,6 +505,7 @@ whl_hub:
     jb whl_plot
     mov si, 0xF8                ; orange hub edge
 
+; convert wheel-local coordinates to screen coordinates and skip off-screen pixels
 whl_plot:
     mov ax, di
     add ax, 299
@@ -508,6 +529,7 @@ whl_next:
     ret
 
 ; rotate (di,bp) by current angle -> ax = rotated x, bx = rotated y
+; uses 8.8 fixed point: the cos/sin values are scaled by 256, so results are shifted right by 8
 whl_rot:
     mov ax, di
     imul word [whl_cos]
@@ -515,7 +537,7 @@ whl_rot:
     mov ax, bp
     imul word [whl_sin]
     sub bx, ax
-    add bx, 128
+    add bx, 128                 ; +128 rounds before the shift
     mov cl, 8
     sar bx, cl
     mov [whl_sx], bx
@@ -579,6 +601,8 @@ whl_rim_out:
     jmp whl_plot                ; black (si is still 0x00)
 
 ; --- spokes (inside the rim) ---
+; the pad and the left and bottom spokes are tested on the rotated coordinates
+; so they turn together with the wheel when steering
 whl_gap:
     call whl_rot
 
@@ -619,6 +643,7 @@ whl_spoke_b:
     jmp whl_plot
 
 ; (This block was missing in the paste, it is needed to complete the rim design)
+; draws the small arc highlight on the upper-left part of the rim
 whl_rim_mid:
     cmp word [whl_d], 1260
     jb whl_plot
@@ -665,16 +690,16 @@ whl_arc_lit:
 ; whl_turn = 0 is straight, 1 is one direction, and the other value is opposite.
 whl_set_angle:
     push ax
-    mov word [whl_cos], 256
+    mov word [whl_cos], 256     ; cos 0 = 1.0 and sin 0 = 0 in 8.8 fixed point
     mov word [whl_sin], 0
     mov al, [whl_turn]
     cmp al, 0
     je wsa_done
-    mov word [whl_cos], 222
+    mov word [whl_cos], 222     ; about a 30 degree turn (cos = 0.87, sin = 0.5)
     mov word [whl_sin], 128
     cmp al, 1
     je wsa_done
-    mov word [whl_sin], -128
+    mov word [whl_sin], -128    ; opposite direction
 wsa_done:
     pop ax
     ret
@@ -708,6 +733,7 @@ gb_run:
     jne gb_reverse
 
 gb_drive:
+    ; D is highlighted with a green block, R is shown dim
     mov ax, 12
     mov bx, 141
     mov cx, 13
@@ -729,6 +755,7 @@ gb_drive:
     jmp gb_done
 
 gb_reverse:
+    ; R is highlighted with a red block, D is shown dim
     mov si, gear_d_str
     mov ax, 14
     mov bx, 141
@@ -761,6 +788,7 @@ gear_r_str: db "R", 0
 ;
 ; Loads the brake and accelerator positions, then draws both pedal shapes.
 draw_pedals:
+    ; brake pedal (smaller, left)
     mov al, [pedal_brk_pos]
     xor ah, ah
     mov [pd_press], ax
@@ -771,6 +799,7 @@ draw_pedals:
     mov word [pd_pitch], 5
     call draw_pedal
 
+    ; accelerator pedal (taller, right)
     mov al, [pedal_acc_pos]
     xor ah, ah
     mov [pd_press], ax
@@ -788,6 +817,7 @@ draw_pedals:
 draw_pedal:
     pusha
 
+    ; when pressed, draw a black shadow strip and move the pedal face down
     cmp word [pd_press], 0
     je pd_up1
     mov ax, [pd_x]
@@ -811,6 +841,7 @@ pd_up1:
     mov bp, ped_frects
     call ped_rects
 
+    ; grip ribs: two thin lines repeated down the pedal every pd_pitch pixels
     mov bp, [pd_y]
     add bp, 6
 pd_rib:
@@ -841,7 +872,7 @@ pd_rib:
 pd_rib_done:
 
     mov ax, [pd_press]
-    sub [pd_y], ax
+    sub [pd_y], ax              ; restore the original pedal position
 
     popa
     ret
@@ -878,7 +909,7 @@ pdr_w:
     add dx, [pd_h]
 pdr_h:
     mov si, [bp + 8]
-    call word [ped_fn]
+    call word [ped_fn]          ; rounded_rect or fill_rect, chosen by the caller
     add bp, 10
     jmp pdr_loop
 pdr_done:
@@ -886,10 +917,13 @@ pdr_done:
     popa
     ret
 
+; pedal body records: x, y, w, h, colour (negative values are measured from the far edge)
+; black outer shape, then a lighter inner shape
 ped_rrects:
         dw 0, 0, 0, 0, 0x00
         dw 1, 1, -2, -2, 0x17
         dw 0xFFFF
+; highlight and shade strips along the pedal edges
 ped_frects:
         dw 3, 2, -6, 1, 0x1C
         dw 1, 3, 1, -6, 0x1B
@@ -912,14 +946,14 @@ draw_indicators:
     mov dx, 22
     call draw_panel
 
-    mov byte [ind_n], 3
+    mov byte [ind_n], 3         ; three buttons: left, hazard, right
     mov si, ind_table
 ind_next:
-    mov ax, [si]
-    mov di, [si + 2]
-    mov dl, [si + 4]
-    mov cl, [si + 5]
-    mov ch, [si + 6]
+    mov ax, [si]                ; x position
+    mov di, [si + 2]            ; bitmap address
+    mov dl, [si + 4]            ; state bit that lights this button
+    mov cl, [si + 5]            ; lit colour
+    mov ch, [si + 6]            ; dim colour
     mov bx, 181
     call draw_ind_button
     add si, 7
@@ -945,6 +979,7 @@ ib_nohaz:
     jz ib_pick
     mov dl, cl
 ib_pick:
+    ; centre the bitmap inside its 16x16 button area
     mov cl, 16
     sub cl, [di + 1]
     shr cl, 1
@@ -976,7 +1011,7 @@ bm_row:
     mov cx, 16
     push ax
 bm_col:
-    shl dx, 1
+    shl dx, 1                   ; the next bit moves into the carry flag
     jnc bm_skip
     call put_pixel
 bm_skip:
@@ -1007,6 +1042,7 @@ aa_blend:
     cmp al, 0
     je aa_done
 
+    ; look in aa_map to see if this colour/coverage pair already has an entry
     mov dh, cl
     dec dh
     mov dl, bl
@@ -1022,6 +1058,7 @@ aa_blend:
     mov [aa_map + si], al
     mov bh, al
 
+    ; read the source colour RGB from the VGA DAC and scale it by (4 - coverage) / 4
     mov ch, 4
     sub ch, cl
     mov dx, 0x03C7
@@ -1040,6 +1077,7 @@ aa_read:
     dec cl
     jnz aa_read
 
+    ; write the blended colour into the new palette entry
     mov dx, 0x03C8
     mov al, bh
     out dx, al
@@ -1056,7 +1094,7 @@ aa_write:
     jmp aa_done
 
 aa_full:
-    xor al, al
+    xor al, al                  ; palette full, fall back to colour 0
 
 aa_done:
     pop si
@@ -1101,6 +1139,7 @@ rr_loop:
     popa
     ret
 
+; each row: x offset, y offset, width trim, height trim (one row per layer)
 rr_tab dw 2, 0, 4, 0
        dw 1, 1, 2, 2
        dw 0, 2, 0, 4
@@ -1120,13 +1159,13 @@ draw_big_digit:
 
     xor dh, dh
     mov si, dx
-    mov al, [bd_masks + si]
+    mov al, [bd_masks + si]     ; segment mask of this digit
     xor ah, ah
     mov bp, ax
     mov di, bd_segs
 
 bd_loop:
-    test bp, 1
+    test bp, 1                  ; is this segment part of the digit?
     jz bd_skip
     xor ah, ah
     mov al, [di]
@@ -1200,14 +1239,14 @@ tstr_find:
     inc di
     jmp tstr_find
 tstr_found:
-    sub di, tg_keys
+    sub di, tg_keys             ; position of the character in the key list
     mov cx, di
     shl di, 1
     shl di, 1
-    add di, cx
+    add di, cx                  ; position * 5 = offset of its glyph
     add di, tg_font
     call draw_tiny_glyph
-    add ax, 6
+    add ax, 6                   ; next character, 5 px wide plus 1 px gap
     inc si
     jmp tstr_next
 
@@ -1228,11 +1267,11 @@ draw_cells:
     mov bp, dx
     mov di, si
 lc_loop:
-    mov si, 0x13
+    mov si, 0x13                ; dim colour by default
     cmp bp, 0
     je lc_draw
     dec bp
-    mov cl, [di]
+    mov cl, [di]                ; lit cell, take its colour from the table
     xor ch, ch
     mov si, cx
 lc_draw:
@@ -1240,7 +1279,7 @@ lc_draw:
     mov dx, [lc_h]
     call fill_rect
     add ax, [lc_w]
-    inc ax
+    inc ax                      ; 1 px gap between cells
     inc di
     dec word [lc_n]
     jnz lc_loop
@@ -1280,7 +1319,7 @@ ol_loop:
     mov al, [di]
     cbw
     add ax, [ol_x]
-    xor dx, dx
+    xor dx, dx                  ; outline colour is black
     mov si, [ol_s]
     call word [ol_fn]
     add di, 2
@@ -1304,13 +1343,13 @@ ol_loop:
 draw_panel:
     pusha
 
-    mov si, 0x07
+    mov si, 0x07                ; gray border
     call rounded_rect
     inc ax
     inc bx
     sub cx, 2
     sub dx, 2
-    mov si, 0x00
+    mov si, 0x00                ; black inside
     call rounded_rect
 
     popa
@@ -1339,21 +1378,22 @@ dr_done:
 
     popa
     ret
-    ; ---
+
+; ---
 ; live hud numbers
 ; ---
-TIME_TICKS      equ 18
+TIME_TICKS      equ 18          ; BIOS timer ticks in about one second
 
-SENS_GREEN      equ 3200
+SENS_GREEN      equ 3200        ; sensor distance limits for each bar colour
 SENS_YELLOW     equ 1500
 SENS_RED        equ 600
-SENS_BEEP       equ 250
-DIST_COST       equ 106
-DIST_GOAL       equ 1000
-SCORE_GOAL      equ 2000
-SCORE_PER_M     equ 2
-PARK_START_SCORE equ 500
-PARK_BONUS      equ 200
+SENS_BEEP       equ 250         ; closer than this the sensor frame flashes
+DIST_COST       equ 106         ; speed * ticks needed for one metre
+DIST_GOAL       equ 1000        ; distance shown as the target (1000 m)
+SCORE_GOAL      equ 2000        ; reaching this score wins the round
+SCORE_PER_M     equ 2           ; score gained for every metre
+PARK_START_SCORE equ 500        ; parking mode starts with this score
+PARK_BONUS      equ 200         ; fixed bonus added on a successful park
 
 ; ---
 ; update_hud_state
@@ -1382,6 +1422,7 @@ uh_dt_ok:
 
     call update_indicators
 
+    ; highway mode: lose a life when the collision flag changes from 0 to 1
     cmp byte [game_mode], 1
     jne uh_nohit
     mov al, [collision_flag]
@@ -1471,16 +1512,17 @@ uh_park_check:
     add [player_score], ax
     jmp uh_stop
 uh_check_over:
+    ; the round is lost when fuel or time reaches zero
     cmp word [fuel_level], 0
     je uh_over
     cmp word [time_remaining], 0
     jne uh_done
 uh_over:
     mov byte [game_state], 2
-    mov byte [over_reason], 1
+    mov byte [over_reason], 1   ; 1 = time ran out
     cmp word [fuel_level], 0
     jne uh_stop
-    mov byte [over_reason], 0
+    mov byte [over_reason], 0   ; 0 = out of fuel
 uh_stop:
     mov word [player_speed], 0
 
@@ -1533,7 +1575,7 @@ speed_to_digits:
     xor dx, dx
     mov bx, 10
     div bx
-    mov [spd_lit], ax
+    mov [spd_lit], ax           ; speed / 10 = number of speed cells to light
     add dl, '0'
     mov [spd_digits_txt + 2], dl
 
@@ -1558,6 +1600,7 @@ speed_to_digits:
 draw_time_fill:
     pusha
 
+    ; empty bar background
     mov ax, 4
     mov bx, 27
     mov cx, 2
@@ -1578,10 +1621,11 @@ tf_ok:
     div bx
     cmp ax, 0
     je tf_done
-    mov bp, ax
+    mov bp, ax                  ; bp = bar height in pixels
     mov di, 144
-    sub di, bp
+    sub di, bp                  ; di = top of the filled part (the bar grows upward)
 
+    ; filled bar, then a shaded left edge and a white top line
     mov ax, 4
     mov bx, di
     mov cx, 2
@@ -1610,10 +1654,10 @@ tf_done:
 ; ---
 ; Banner colour sentinels
 ; ---
-BN_ACC  equ 0x8001
-BN_DRK  equ 0x8002
+BN_ACC  equ 0x8001              ; replaced by the accent colour when drawing
+BN_DRK  equ 0x8002              ; replaced by the dark colour when drawing
 
-BN_ZX     equ 68
+BN_ZX     equ 68                ; position and size of the striped bars
 BN_ZW     equ 184
 BN_ZH     equ 5
 BN_ZY_TOP equ 62
@@ -1634,6 +1678,7 @@ bn_active:
     pusha
     inc word [bn_tick]
 
+    ; start with the victory settings, then switch for parked or game over
     mov word [bn_title], bn_victory_txt
     mov word [bn_col], 0x0A
     mov word [bn_dark], 0x02
@@ -1650,6 +1695,7 @@ bn_active:
     cmp byte [game_state], 3
     je bn_draw
 
+    ; game over: red colours, and the message depends on over_reason
     mov word [bn_title], bn_over_txt
     mov word [bn_col], 0x0C
     mov word [bn_dark], 0x04
@@ -1665,6 +1711,7 @@ bn_not_time:
     mov word [bn_msg], bn_hp_txt
 
 bn_draw:
+    ; draw the panel layers from the bn_rects table, resolving the colour sentinels
     mov word [bn_ptr], bn_rects
 bn_rl:
     mov bx, [bn_ptr]
@@ -1701,6 +1748,7 @@ bn_rl_done:
     mov dx, BN_ZH
     call bn_zebra
 
+    ; moving light bars: scan position = (tick * 2) mod 176
     mov ax, [bn_tick]
     shl ax, 1
     xor dx, dx
@@ -1729,11 +1777,13 @@ bn_rl_done:
     call bn_centre
     mov [bn_tx], ax
 
+    ; animation phase 0..3, changes every 8 ticks
     mov ax, [bn_tick]
     shr ax, 3
     and ax, 3
     mov [bn_ph], ax
 
+    ; title shadow, one pixel right and down
     mov si, [bn_title]
     mov ax, [bn_tx]
     inc ax
@@ -1741,6 +1791,7 @@ bn_rl_done:
     mov dx, [bn_dark]
     call draw_string
 
+    ; title text, its colour cycles through the palette by phase
     mov bx, [bn_ph]
     add bx, [bn_pal]
     xor ax, ax
@@ -1752,6 +1803,7 @@ bn_rl_done:
     mov dx, [bn_tcol]
     call draw_string
 
+    ; small squares on both sides of the title, using a shifted palette phase
     mov bx, [bn_ph]
     add bx, 2
     and bx, 3
@@ -1777,6 +1829,7 @@ bn_rl_done:
     mov si, [bn_fcol]
     call fill_rect
 
+    ; message line under the title, with two small marks beside it
     cmp word [bn_msg], 0
     je bn_no_msg
     mov si, [bn_msg]
@@ -1821,6 +1874,7 @@ bn_no_msg:
     mov dx, 0x0F
     call draw_string
 
+    ; "ESC TO MENU" blinks between gray and white
     mov word [bn_ecol], 0x08
     test byte [bn_tick], 16
     jz bn_esc_go
@@ -1845,8 +1899,10 @@ bn_zebra:
     mov [bn_zw], cx
     mov [bn_zh], dx
     xor si, si
-    call fill_rect
+    call fill_rect              ; black background strip
 
+    ; each row draws 8 px yellow bars every 16 px, shifted by the row number (bp)
+    ; so the stripes lean diagonally
     xor bp, bp
 bnz_row:
     xor di, di
@@ -1896,12 +1952,13 @@ bnc_loop:
     jmp bnc_loop
 bnc_done:
     shl cx, 2
-    mov ax, 160
+    mov ax, 160                 ; screen centre
     sub ax, cx
     pop si
     pop cx
     ret
 
+; banner panel layers: x, y, w, h, colour (BN_ACC / BN_DRK are replaced when drawing)
 bn_rects:
     dw 64,  38, 200, 108, 0x08
     dw 60,  34, 200, 108, BN_ACC
@@ -1919,7 +1976,7 @@ bn_rects:
 ; ---
 ; update_indicators
 ; ---
-IND_TICKS       equ 28
+IND_TICKS       equ 28          ; how long the indicator stays on after a lane change
 
 ;
 ; Updates left/right/hazard indicator state and its blink timer.
@@ -1935,15 +1992,16 @@ update_indicators:
     mov al, [player_lane]
     cmp al, [ind_prev_lane]
     je ui_timer
-    mov bl, 1
+    mov bl, 1                   ; 1 = left
     jb ui_set_side
-    mov bl, 2
+    mov bl, 2                   ; 2 = right
 ui_set_side:
     mov [ind_side], bl
     mov word [ind_timer], IND_TICKS
     mov [ind_prev_lane], al
 
 ui_timer:
+    ; count the indicator timer down by the elapsed ticks
     mov ax, [hud_dt]
     cmp [ind_timer], ax
     ja ui_count
@@ -1960,9 +2018,10 @@ ui_pick:
 ui_crash:
     cmp byte [collision_flag], 0
     je ui_blink
-    mov bl, 4
+    mov bl, 4                   ; 4 = hazard lights
 
 ui_blink:
+    ; blink: the state is only shown while bit 3 of the tick counter is set
     mov ax, [hud_last_tick]
     test al, 8
     jnz ui_store
@@ -2007,11 +2066,13 @@ rhs_score_set:
     mov byte [reverse_flag], 0
     mov byte [hit_prev], 0
 
+    ; clear the accumulators used for time, fuel and distance
     mov word [fuel_acc], 0
     mov word [time_tick], 0
     mov word [dist_acc], 0
     mov word [hud_dt], 0
 
+    ; take the current BIOS tick as the starting point
     mov ax, 0x0040
     mov es, ax
     mov ax, [es:0x006C]
@@ -2019,6 +2080,7 @@ rhs_score_set:
 
     mov word [fuel_cost], FP_COST_0
 
+    ; pedals and steering back to their rest position
     mov byte [pedal_acc], 0
     mov byte [pedal_brk], 0
     mov byte [pedal_acc_pos], 0
@@ -2057,7 +2119,7 @@ lose_life:
     je ll_done
     dec byte [player_lives]
     jnz ll_done
-    mov byte [over_reason], 2
+    mov byte [over_reason], 2   ; 2 = all hearts lost
     mov byte [game_state], 2
     mov word [player_speed], 0
 ll_done:
@@ -2081,6 +2143,7 @@ draw_lives:
     mov dx, 15
     call draw_panel
 
+    ; heart icon: red body, then a dark shade layer and a white highlight layer
     mov ax, 99
     mov bx, [lv_y]
     add bx, 4
@@ -2094,6 +2157,7 @@ draw_lives:
     mov dl, 0x0F
     call draw_bitmap
 
+    ; life count as a big digit, with a dark shadow digit drawn first
     mov ax, 114
     mov bx, [lv_y]
     add bx, 2
@@ -2142,10 +2206,12 @@ bn_hp_txt      db "ALL HEARTS LOST", 0
 bn_win_txt     db "2000 POINTS REACHED", 0
 bn_bonus_txt   db "TIME AND FUEL BONUS", 0
 
+; four title colours per banner type, cycled by the animation phase
 bn_pal_win     db 0x0A, 0x0E, 0x0F, 0x0E
 bn_pal_park    db 0x0A, 0x0F, 0x0A, 0x0E
 bn_pal_over    db 0x0C, 0x0F, 0x0C, 0x0E
 
+; banner scratch variables
 bn_title dw 0
 bn_tx    dw 0
 bn_col   dw 0
@@ -2177,12 +2243,14 @@ dist_acc  dw 0
 hud_dt        dw 0
 hud_last_tick dw 0
 
+; rounded_rect scratch
 rr_x dw 0
 rr_y dw 0
 rr_w dw 0
 rr_h dw 0
 rr_c dw 0
 
+; big digit and cell row scratch
 bd_x   dw 0
 bd_y   dw 0
 bd_cnt db 0
@@ -2191,10 +2259,12 @@ lc_w   dw 0
 lc_h   dw 0
 lc_n   dw 0
 
+; antialiasing palette state: next free entry, temporary RGB, and the lookup map
 aa_next db 0x80
 aa_rgb  db 0, 0, 0
 aa_map  times 768 db 0
 
+; outline scratch, ol_offs holds the 8 neighbour offsets (x, y pairs)
 ol_x   dw 0
 ol_y   dw 0
 ol_c   dw 0
@@ -2218,6 +2288,7 @@ ind_prev_lane db 1
 ind_side db 0
 ind_timer dw 0
 
+; indicator buttons: x position (dw), bitmap (dw), state bit, lit colour, dim colour
 ind_table dw 129, bmp_arrow_l
           db 1, 0x48, 0x78
           dw 146, bmp_hazard
@@ -2225,6 +2296,7 @@ ind_table dw 129, bmp_arrow_l
           dw 163, bmp_arrow_r
           db 2, 0x48, 0x78
 
+; bitmaps: width, height, then one 16-bit row mask per line
 bmp_arrow_l db 9, 9
             dw 0x0800, 0x1800, 0x3800, 0x7F80, 0xFF80, 0x7F80, 0x3800, 0x1800, 0x0800
 
@@ -2239,6 +2311,7 @@ sns_bc        dw 0
 lv_y          dw 2
 hit_prev      db 0
 
+; heart icon in three layers: body, shade and highlight
 bmp_heart    db 8, 9
              dw 0x6300, 0xF780, 0xFF80, 0xFF80, 0x7F00, 0x3E00, 0x1C00, 0x0800
 
@@ -2250,10 +2323,13 @@ bmp_heart_hi db 8, 9
 
 pkb_txt       db "PARKING  LEVEL 2", 0
 
+; colours of the 12 speed cells (green, yellow, red) and of the 10 fuel cells
 spd_cell_cols  db 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0E, 0x0E, 0x0E, 0x0C, 0x0C, 0x0C
 fuel_cols_ok  db 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A
 fuel_cols_low db 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C
 
+; seven segments of a big digit: x, y, width, height
+; order: top, upper right, lower right, bottom, lower left, upper left, middle
 bd_segs:
         db 1, 0, 5, 1
         db 6, 1, 1, 4
@@ -2263,4 +2339,5 @@ bd_segs:
         db 0, 1, 1, 4
         db 1, 5, 5, 1
 
+; one bit per segment for the digits 0 to 9 (bit 0 = top segment)
 bd_masks db 63, 6, 91, 79, 102, 109, 125, 7, 127, 111

@@ -56,9 +56,9 @@ gl_not_menu:
     jne mode_highway
     jmp mode_parking
 
-; =================================================================
+; =====
 ; MODE 1: HIGHWAY LEVEL
-; =================================================================
+; =====
 mode_highway:
     ; 1. non-blocking keyboard input
     call poll_keyboard
