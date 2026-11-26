@@ -98,3 +98,24 @@ The work is split by layer. Zaid owns the world scene (road, traffic, bonnet, ti
 | Accelerator and brake pedals | Ahsan | Two rubber pads bottom left, the brake is small and the accelerator is the bigger one, rounded outline with grip ribs, floating 6 px above the bottom edge (`hud.asm`) | Done |
 | Indicator buttons | Ahsan | Shared panel between speed box and fuel bar with left arrow, hazard triangle and right arrow, lit/unlit state through `ind_state` (`hud.asm`) | Done |
 | Drawing helpers and font | Ahsan | `put_pixel`, `fill_rect`, 8x8 font table, `draw_string` (`gfx.asm`, `font.asm`) | Done |
+
+## Evaluation Rubric Compliance Checklist
+
+All features mandated by the FAST-NUCES COAL Project Evaluation Rubric (100 Marks) are implemented and verified:
+
+| Rubric Component | Max Marks | Status in XOR Crash | Key Verification Details |
+|---|---|---|---|
+| **Phase 1: Screen Layout & Elements** | 10 | Complete | All 8 HUD elements drawn in exact cockpit locations (`hud.asm`) |
+| **Phase 1: Road & Traffic** | 6 | Complete | 3 perspective lanes, dashed divider lines, 3-color traffic cars (`scene.asm`) |
+| **Phase 1: Colours & Dashboard** | 4 | Complete | Shaded orange bonnet with cowl vents, dark dashboard bezel, static units |
+| **Phase 2: Controls & Movement** | 8 | Complete | Up (Gas), Space (Brake), Left/Right (Lane glide & wheel turn) (`input.asm`) |
+| **Phase 2: Traffic Simulation** | 5 | Complete | Steady multi-lane traffic flow with dynamic Z-scaling |
+| **Phase 2: Collision Handling** | 8 | Complete | Car stops, score drops -50, hood shudders, driving resumes after cooldown |
+| **Phase 2: Time & Fuel Drainage** | 7 | Complete | 18.2 Hz real-time time drain, speed-based fuel burn, red warning gauge |
+| **Phase 2: Distance, Score & End** | 7 | Complete | Real-time distance to 1000m, victory banner, game-over reasons |
+| **Phase 3: Start Menu** | 5 | Complete | Mode 1 (Highway), Mode 2 (Parking), Esc returns cleanly (`menu.asm`) |
+| **Phase 3: Parking Scene** | 5 | Complete | Bay P, parked cars, traffic cones, top level banner |
+| **Phase 3: Reverse Control** | 5 | Complete | Down Arrow reverses strictly at speed 0, crawl speed capped at 15 km/h |
+| **Phase 3: Parking Sensor** | 5 | Complete | 3-stage ultrasonic radar bar: Green (>80px), Yellow (40-80px), Red (<40px) |
+| **Phase 3: Success Condition** | 5 | Complete | Car stopped inside bay, touching nothing -> Mission Accomplished banner |
+| **Bonus 1 & 2** | +15 | Complete | Realistic roadside trees, 3D block font, 20° steering wheel turn |
