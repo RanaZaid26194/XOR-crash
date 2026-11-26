@@ -1,7 +1,17 @@
-; hud.asm - mere 6 elements
-; positions follow Figure 1, NASM 0.98.39 friendly (no dot labels)
-; layout of the bottom strip now (left to right):
-;   pedals 9..51, speed box 58..117, indicator box 124..181, fuel box 187..250, wheel
+; ==============================================================================
+; XOR CRASH - Cockpit Instrumentation, Dynamic HUD & Sensors Subsystem
+; Author / Subsystem Owner: Muhammad Ahsan
+; Target: 16-bit Real Mode DOS / VGA Mode 13h (320x200, 256 colors)
+;
+; Component Overview:
+;   - Phase 1: Instrument pods, 7-segment big digits, fuel bar, pedals, steering
+;   - Phase 2: Dynamic telemetry, speed integration, fuel burn, crash lives, banners
+;   - Phase 3: Ultrasonic proximity sensor, gearbox indicator, victory criteria
+;
+; Screen Layout (Bottom Instrument Cluster):
+;   Pedals (X: 10..42) | Speedometer (X: 58..118) | Indicators (X: 124..182) |
+;   Fuel Gauge (X: 188..250) | Steering Wheel (X: 258..316)
+; ==============================================================================
 
 ; ---
 ; Element 2: score and distance, dark panels like the speed and fuel boxes
