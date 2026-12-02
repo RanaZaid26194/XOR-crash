@@ -6,6 +6,16 @@ No C/C++, no external libraries, and no floating-point instructions—everything
 
 ---
 
+## Screenshots
+
+| Start Menu | Highway Rush |
+| :---: | :---: |
+| ![Start Menu](assets/menu.png) | ![Highway Mode](assets/highway.png) |
+| **Collision & Impact Feedback** | **Precision Parking** |
+| ![Collision Feedback](assets/crash.png) | ![Parking Mode](assets/parking.png) |
+
+---
+
 ## Features
 
 ### Game Modes
@@ -69,6 +79,7 @@ tools\afd.exe build\XORCRASH.COM
 
 ```text
 XOR-crash/
+├── assets/              # Gameplay screenshots for documentation
 ├── build.bat            # DOSBox + NASM build & launch script
 ├── build/
 │   └── XORCRASH.COM     # Pre-assembled 16-bit flat .COM executable
